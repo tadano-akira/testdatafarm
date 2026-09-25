@@ -39,7 +39,7 @@ if [ ! -f "$DIR/$MARKER" ]; then
   } > "$DIR/$MARKER"
 fi
 chown -R "$APP_UID:$APP_UID" "$DIR"
-chmod 750 "$DIR"
+chmod 755 "$DIR"  # nginx コンテナ(別ユーザー)が完成ファイルを読めるようにする
 
 echo "準備完了: $DIR"
 echo "  デバイス : $MOUNT_SOURCE ($MOUNT_TARGET にマウント)"
