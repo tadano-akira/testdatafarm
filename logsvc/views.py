@@ -8,7 +8,7 @@ from allauth.account.decorators import verified_email_required
 from django.conf import settings
 from django.contrib import messages
 from django.db import IntegrityError, transaction
-from django.http import FileResponse, Http404, HttpResponse, JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -198,18 +198,7 @@ def file_download(request, file_id):
     if job.status != JobStatus.COMPLETED:
         raise Http404
     content_type = {"csv": "text/csv; charset=utf-8", "zip": "application/zip", "manifest": "application/json"}[f.kind]
-    prefix = settings.LOGSVC_X_ACCEL_REDIRECT_PREFIX
-    if prefix:
-        # 認可はDjangoで行い、大容量の転送はリバースプロキシの内部転送に任せる
-        response = HttpResponse(content_type=content_type)
-        response["X-Accel-Redirect"] = prefix.rstrip("/") + "/" + f.storage_key
-        response["X-Accel-Buffering"] = "no"
-        response["Content-Disposition"] = f'attachment; filename="{f.filename}"'
-        return response
-    path = storage.path_for_key(f.storage_key)
-    if not path.exists():
-        raise Http404
-    return FileResponse(open(path, "rb"), as_attachment=True, filename=f.filename, content_type=content_type)
+    return storage.get_storage().download_response(f.storage_key, f.filename, content_type)
 
 
 # ---------------------------------------------------------------------------

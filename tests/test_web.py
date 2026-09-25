@@ -206,7 +206,7 @@ def test_preset_name_required_and_unique(client_user):
 def test_expiry_blocks_download_and_deletes_files(client_user, user):
     job = run_job_now(services.create_job(user, small_config(), submit_token=uuid.uuid4()))
     f = job.files.get(kind=FileKind.ZIP)
-    path = storage.path_for_key(f.storage_key)
+    path = storage.get_storage().path_for_key(f.storage_key)
     assert path.exists()
 
     # 削除処理が動く前でも、期限を過ぎたら取得不可
@@ -262,7 +262,7 @@ def test_generation_failure_publishes_nothing(user, monkeypatch):
     assert services.execute_job(job.id) == "failed"
     job.refresh_from_db()
     assert job.status == JobStatus.FAILED and job.files.count() == 0 and job.quota_released
-    assert not storage.path_for_key(storage.job_prefix(job.id)).exists()
+    assert not storage.get_storage().path_for_key(storage.job_prefix(job.id)).exists()
 
 
 # ---- A19 利用枠 ----

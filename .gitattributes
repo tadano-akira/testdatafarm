@@ -1,0 +1,5 @@
+# サーバー(Linux)で実行するファイルは常にLFで扱う
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.yml text eol=lf
+*.conf text eol=lf

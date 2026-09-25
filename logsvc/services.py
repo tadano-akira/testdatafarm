@@ -141,12 +141,12 @@ def new_seed() -> int:
     return secrets.randbelow(2**32)
 
 
-def _reserved_bytes_in_use() -> int:
-    qs = GenerationJob.objects.filter(
-        Q(status__in=ACTIVE_STATUSES)
-        | Q(status__in=[JobStatus.COMPLETED, JobStatus.EXPIRED]) & ~Q(file_deletion_status=DeletionStatus.DELETED)
-    )
-    return qs.aggregate(total=Sum("reserved_bytes"))["total"] or 0
+def _reserved_bytes_in_use(backend: storage.StorageBackend) -> int:
+    """作業領域のディスクを使っている(使う予定の)容量。"""
+    condition = Q(status__in=ACTIVE_STATUSES)
+    if backend.uses_local_disk:
+        condition |= Q(status__in=[JobStatus.COMPLETED, JobStatus.EXPIRED]) & ~Q(file_deletion_status=DeletionStatus.DELETED)
+    return GenerationJob.objects.filter(condition).aggregate(total=Sum("reserved_bytes"))["total"] or 0
 
 
 def create_job(user, config: GenerationConfig, *, submit_token: uuid.UUID, preset=None, seed: int | None = None) -> GenerationJob:
@@ -155,6 +155,13 @@ def create_job(user, config: GenerationConfig, *, submit_token: uuid.UUID, prese
         raise SubmissionRejected("invalid", " ".join(preview.errors))
     actual_seed = seed if seed is not None else (config.seed if config.seed is not None else new_seed())
     now = timezone.now()
+    backend = storage.get_storage()
+    try:
+        storage.ensure_work_ready()
+        backend.ensure_ready()
+    except storage.StorageUnavailable:
+        logger.exception("storage unavailable at job creation")
+        raise SubmissionRejected("storage_unavailable", "現在、保存領域が利用できません。管理者に連絡してください。")
 
     ServiceSetting.load()
     with transaction.atomic():
@@ -186,7 +193,7 @@ def create_job(user, config: GenerationConfig, *, submit_token: uuid.UUID, prese
         queued = GenerationJob.objects.filter(status=JobStatus.QUEUED).count()
         if queued >= settings.LOGSVC_MAX_QUEUED_JOBS:
             raise SubmissionRejected("queue_full", "現在、待機中のジョブが上限に達しています。しばらくしてから登録してください。")
-        available = storage.free_bytes() - _reserved_bytes_in_use() - settings.LOGSVC_MIN_FREE_BYTES
+        available = storage.free_bytes() - _reserved_bytes_in_use(backend) - settings.LOGSVC_MIN_FREE_BYTES
         if preview.reserve_bytes > available:
             raise SubmissionRejected("disk_full", "サーバーの保存容量が不足しています。件数を減らすか、しばらくしてから登録してください。")
 
@@ -302,6 +309,15 @@ def execute_job(job_id: str | uuid.UUID) -> str:
         return "skipped"
 
     job = GenerationJob.objects.get(pk=job_id)
+    backend = storage.get_storage()
+    try:
+        # HDD未マウント時などに、SSD上のマウントポイントへ書き込み始めないよう先に確認する
+        storage.ensure_work_ready()
+        backend.ensure_ready()
+    except storage.StorageUnavailable as exc:
+        logger.error("storage unavailable id=%s: %s", job.id, exc)
+        fail_job(job.id, f"保存領域が利用できないため生成できませんでした。{exc}", attempt_id=attempt_id)
+        return "failed"
     work_dir = storage.attempt_dir(attempt_id)
     work_dir.mkdir(parents=True, exist_ok=True)
     heartbeat = _Heartbeat(job.id, attempt_id, settings.LOGSVC_HEARTBEAT_INTERVAL)
@@ -324,9 +340,12 @@ def execute_job(job_id: str | uuid.UUID) -> str:
             locked = GenerationJob.objects.select_for_update().get(pk=job.id)
             if locked.attempt_id != attempt_id or locked.status != JobStatus.PACKAGING:
                 raise GenerationAborted("ジョブが実行中ではなくなったため中断しました。")
-            # 完成ファイルを内部配置へ確定させた後で completed に更新する
-            keys = storage.finalize(work_dir, job.id, [f.filename for f in result.files])
-            finalized = True
+            # 完成ファイルを保存先へ確定させた後で completed に更新する
+            keys = {}
+            finalized = True  # 途中で失敗した場合も保存先を掃除する
+            for f in result.files:
+                keys[f.filename] = storage.job_key(job.id, f.filename)
+                backend.store(keys[f.filename], work_dir / f.filename)
             GeneratedFile.objects.bulk_create(
                 [
                     GeneratedFile(
@@ -347,7 +366,7 @@ def execute_job(job_id: str | uuid.UUID) -> str:
             locked.expires_at = completed_at + dt.timedelta(hours=settings.LOGSVC_RETENTION_HOURS)
             locked.generated_rows = result.total_rows
             locked.stats = result.stats
-            locked.reserved_bytes = sum(f.size for f in result.files)
+            locked.reserved_bytes = sum(f.size for f in result.files) if backend.uses_local_disk else 0
             locked.save()
         logger.info("job completed id=%s rows=%s", job.id, result.total_rows)
         return "completed"
@@ -356,18 +375,18 @@ def execute_job(job_id: str | uuid.UUID) -> str:
         message = str(exc) if isinstance(exc, GenerationAborted) else f"{type(exc).__name__}: {exc}"
         fail_job(job.id, message, attempt_id=attempt_id)
         if finalized or GenerationJob.objects.filter(pk=job.id, status=JobStatus.FAILED).exists():
-            _safe_rmtree_job(job.id)
+            _safe_delete_job_files(job.id)
         return "failed"
     finally:
         heartbeat.stop()
         shutil.rmtree(work_dir, ignore_errors=True)
 
 
-def _safe_rmtree_job(job_id) -> None:
+def _safe_delete_job_files(job_id) -> None:
     try:
-        storage.delete_job_dir(job_id)
-    except OSError:
-        logger.exception("failed to remove job dir id=%s", job_id)
+        storage.get_storage().delete_prefix(storage.job_prefix(job_id))
+    except Exception:
+        logger.exception("failed to remove job files id=%s", job_id)
 
 
 # ---------------------------------------------------------------------------
@@ -391,6 +410,7 @@ def expire_jobs(now=None) -> int:
 
 def delete_expired_files(now=None) -> tuple[int, int]:
     now = now or timezone.now()
+    backend = storage.get_storage()
     deleted = failed = 0
     newly_failed: list[str] = []
     jobs = GenerationJob.objects.filter(
@@ -400,8 +420,8 @@ def delete_expired_files(now=None) -> tuple[int, int]:
         ok = True
         for f in job.files.exclude(deletion_status=DeletionStatus.DELETED):
             try:
-                storage.delete_key(f.storage_key)
-            except OSError:
+                backend.delete(f.storage_key)
+            except Exception:
                 logger.exception("file delete failed id=%s key=%s", f.id, f.storage_key)
                 if f.deletion_status != DeletionStatus.FAILED:
                     newly_failed.append(f.storage_key)
@@ -412,9 +432,9 @@ def delete_expired_files(now=None) -> tuple[int, int]:
                 f.deleted_at = now
             f.save(update_fields=["deletion_status", "deleted_at"])
         try:
-            storage.delete_job_dir(job.id)
-        except OSError:
-            logger.exception("job dir delete failed id=%s", job.id)
+            backend.delete_prefix(storage.job_prefix(job.id))
+        except Exception:
+            logger.exception("job files delete failed id=%s", job.id)
             ok = False
         job.file_deletion_status = DeletionStatus.DELETED if ok else DeletionStatus.FAILED
         if ok:
@@ -454,7 +474,7 @@ def reconcile_jobs(now=None) -> dict:
             result["stale_failed"] += 1
             if job.attempt_id:
                 shutil.rmtree(storage.attempt_dir(job.attempt_id), ignore_errors=True)
-            _safe_rmtree_job(job.id)
+            _safe_delete_job_files(job.id)
 
     for job in GenerationJob.objects.filter(status=JobStatus.QUEUED, enqueue_failed=True):
         enqueue(job.id)
@@ -488,20 +508,19 @@ def sweep_orphans(now=None) -> int:
                 continue
             shutil.rmtree(d, ignore_errors=True)
             removed += 1
-    jobs_dir = storage.data_root() / "jobs"
-    if jobs_dir.exists():
-        keep = {
-            str(i)
-            for i in GenerationJob.objects.filter(
-                Q(status__in=[JobStatus.COMPLETED, JobStatus.PACKAGING])
-                | Q(status=JobStatus.EXPIRED) & ~Q(file_deletion_status=DeletionStatus.DELETED)
-            ).values_list("id", flat=True)
-        }
-        for d in jobs_dir.iterdir():
-            if d.name in keep or now.timestamp() - d.stat().st_mtime < grace:
-                continue
-            shutil.rmtree(d, ignore_errors=True)
-            removed += 1
+    keep = {
+        str(i)
+        for i in GenerationJob.objects.filter(
+            Q(status__in=[JobStatus.COMPLETED, JobStatus.PACKAGING])
+            | Q(status=JobStatus.EXPIRED) & ~Q(file_deletion_status=DeletionStatus.DELETED)
+        ).values_list("id", flat=True)
+    }
+    backend = storage.get_storage()
+    for job_id, mtime in list(backend.iter_job_ids()):
+        if job_id in keep or now.timestamp() - mtime < grace:
+            continue
+        _safe_delete_job_files(job_id)
+        removed += 1
     return removed
 
 
@@ -518,6 +537,15 @@ def purge_history(now=None) -> int:
 def run_maintenance(now=None) -> dict:
     now = now or timezone.now()
     summary = {"reconcile": reconcile_jobs(now), "expired": expire_jobs(now)}
+    try:
+        storage.check_marker()
+        storage.get_storage().ensure_ready()
+    except storage.StorageUnavailable as exc:
+        # HDD未マウント時に削除を進めると「見つからない=削除済み」と誤記録し、実ファイルが残る。
+        # 取得不可(期限切れ)への更新だけ行い、物理削除・孤立ファイル回収は保存領域の復旧後に行う。
+        logger.error("storage unavailable, skip file deletion: %s", exc)
+        summary["storage_unavailable"] = str(exc)
+        return summary
     summary["deleted"], summary["delete_failed"] = delete_expired_files(now)
     summary["orphans"] = sweep_orphans(now)
     summary["purged"] = purge_history(now)

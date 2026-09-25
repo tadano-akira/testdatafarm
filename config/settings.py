@@ -185,8 +185,12 @@ CELERY_TASK_ALWAYS_EAGER = env_bool("LOGSVC_DEV_EAGER", False)  # 開発専用: 
 CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 
 # ---- ログ生成サービス固有設定(第11・13・14・15節) ----
-LOGSVC_DATA_DIR = Path(os.environ.get("LOGSVC_DATA_DIR", BASE_DIR / "data" / "files"))  # 完成ファイル(非公開)
-LOGSVC_WORK_DIR = Path(os.environ.get("LOGSVC_WORK_DIR", BASE_DIR / "data" / "work"))  # 試行ごとの一時領域
+# 保存先バックエンド。"local" はローカルディスク(LOGSVC_DATA_DIR)。S3等は実装クラスのパスを指定する。
+LOGSVC_STORAGE_BACKEND = os.environ.get("LOGSVC_STORAGE_BACKEND", "local")
+LOGSVC_DATA_DIR = Path(os.environ.get("LOGSVC_DATA_DIR", BASE_DIR / "data" / "files"))  # 完成ファイル(local時)
+LOGSVC_WORK_DIR = Path(os.environ.get("LOGSVC_WORK_DIR", BASE_DIR / "data" / "work"))  # 生成中の一時領域(常にローカル)
+# HDDのマウント確認用の目印ファイル。設定時、このファイルが見えなければ書き込み・削除を行わない。
+LOGSVC_STORAGE_MARKER_PATH = os.environ.get("LOGSVC_STORAGE_MARKER_PATH", "")
 LOGSVC_GENERATOR_WORKERS = env_int("LOGSVC_GENERATOR_WORKERS", 3)
 LOGSVC_CHUNK_SIZE = env_int("LOGSVC_CHUNK_SIZE", 50_000)
 LOGSVC_ZIP_COMPRESSLEVEL = env_int("LOGSVC_ZIP_COMPRESSLEVEL", 6)

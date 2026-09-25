@@ -1,17 +1,32 @@
 # 個人サーバー 用の構成。Web・生成ワーカー・定期処理・DB・キューをプロセス(コンテナ)ごとに分離する。
 # DB・Redis はポートを公開しない。外部に出すのは nginx の 80 番のみ(TLS はトンネル等で終端する想定)。
+#
+# ディスクの使い分け:
+#   HDD (LOGSVC_HOST_DATA_DIR) … 生成中の一時ファイル(/data/work)と完成ファイル(/data/files)
+#   SSD (Dockerの既定領域)       … OS・イメージ・PostgreSQL・Redis・コンテナログ(上限あり)
+# LOGSVC_HOST_DATA_DIR が未設定なら起動しない(SSD上の ./data へ誤って書き込まないため)。
+
+# コンテナログがSSDを圧迫しないよう、1コンテナあたり最大 10MB × 3 世代に制限する
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 x-app: &app
   build: .
   env_file: .env
   restart: unless-stopped
+  logging: *logging
   depends_on: [db, redis]
   volumes:
-    - ${LOGSVC_HOST_DATA_DIR:-./data}:/data
+    - ${LOGSVC_HOST_DATA_DIR:?LOGSVC_HOST_DATA_DIR (HDD上の保存先) を .env に設定してください}:/data
 
 services:
   db:
     image: postgres:17-alpine
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
@@ -22,6 +37,7 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    logging: *logging
     command: ["redis-server", "--appendonly", "yes"]
     volumes:
       - redisdata:/data
@@ -33,7 +49,7 @@ services:
              python manage.py collectstatic --noinput &&
              gunicorn config.wsgi:application -b 0.0.0.0:8000 -w 2 --timeout 60"
     volumes:
-      - ${LOGSVC_HOST_DATA_DIR:-./data}:/data
+      - ${LOGSVC_HOST_DATA_DIR:?LOGSVC_HOST_DATA_DIR (HDD上の保存先) を .env に設定してください}:/data
       - static:/app/staticfiles
 
   # 生成キュー専用ワーカー。solo プールで1プロセスのみ起動し、その中から生成子プロセス3つを起動する。
@@ -57,13 +73,14 @@ services:
   nginx:
     image: nginx:1.27-alpine
     restart: unless-stopped
+    logging: *logging
     depends_on: [web]
     ports:
       - "80:80"
     volumes:
       - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
       - static:/srv/static:ro
-      - ${LOGSVC_HOST_DATA_DIR:-./data}:/data:ro
+      - ${LOGSVC_HOST_DATA_DIR:?LOGSVC_HOST_DATA_DIR (HDD上の保存先) を .env に設定してください}:/data:ro
 
 volumes:
   pgdata:
