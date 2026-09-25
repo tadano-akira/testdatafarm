@@ -1,8 +1,10 @@
 """ジョブ制御プロセス側の生成処理(仕様書第8節・第11.2〜11.4節)。
 
-- 時間帯単位のタスクを ProcessPoolExecutor(max_workers=3) で並列生成する。
-- 実行中+未結合のタスクは最大 workers 件に制限し、日付・時間順にストリーム連結する。
-- 連結しながら日別CSVの SHA-256 と CRC32 を計算し、ZIP内容との一致確認に使う。
+- 時間帯単位のタスクを ProcessPoolExecutor(max_workers=3) で並列に処理する。処理は3段階。
+  1. サイズ計算: 各時間のCSVのバイト数を求め、日別CSV内の書き込み位置を決める。
+  2. 書き込み: 日別CSVを確保し、各ワーカーが担当位置へ直接書き込む(HDDへの書き込みは1回)。
+  3. 圧縮: 日別CSVを1回だけ読み、ZIPへの書き込みと SHA-256・CRC32 の計算を同時に行う。
+- 同時に実行するタスクは最大 workers 件に制限する。
 - 付属JSON(generation_manifest.json)と全日分ZIP(ZIP64対応)を作成する。
 
 すべての成果物は呼び出し側が用意した非公開の作業ディレクトリ内に作る。
@@ -18,16 +20,14 @@ import json
 import multiprocessing
 import os
 import platform
-import shutil
 import sys
 import time
 import zipfile
 import zlib
-from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Iterable, Iterator, TypeVar
 
 import numpy as np
 
@@ -41,12 +41,14 @@ from .config import (
     SUCCESS_LOGNORMAL,
     GenerationConfig,
 )
-from .core import CSV_COLUMNS_BASE, HourResult, HourTask, RowSpec, csv_field, generate_hour_file
+from .core import CSV_COLUMNS_BASE, HourResult, HourTask, RowSpec, csv_field, measure_hour, write_hour
 
 MANIFEST_NAME = "generation_manifest.json"
 _THREAD_ENV_VARS = ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS")
 
 ProgressCallback = Callable[[str, int], None]  # (phase, generated_rows)
+_READ_BLOCK = 8 * 1024 * 1024  # HDDの順次読み込みに向く大きめのブロック
+_T = TypeVar("_T")
 
 
 class GenerationAborted(RuntimeError):
@@ -120,20 +122,6 @@ def environment_info() -> dict:
     }
 
 
-def _merge_into(dst, src_path: str, hasher, crc: int) -> tuple[int, int]:
-    size = 0
-    with open(src_path, "rb") as src:
-        while True:
-            block = src.read(1024 * 1024)
-            if not block:
-                break
-            dst.write(block)
-            hasher.update(block)
-            crc = zlib.crc32(block, crc)
-            size += len(block)
-    return size, crc
-
-
 def _kill_pool(executor: cf.ProcessPoolExecutor) -> None:
     """実行中の子プロセスも含めて停止する(shutdownだけでは実行中タスクは止まらない)。"""
     processes = list(getattr(executor, "_processes", {}).values())
@@ -145,6 +133,49 @@ def _kill_pool(executor: cf.ProcessPoolExecutor) -> None:
         proc.join(timeout=10)
 
 
+def _timeout(options: RunOptions) -> float | None:
+    if options.deadline is None:
+        return None
+    return max(0.0, options.deadline - time.monotonic())
+
+
+def _check_deadline(options: RunOptions) -> None:
+    if options.deadline is not None and time.monotonic() > options.deadline:
+        raise GenerationAborted("実行時間上限に達したため生成を中断しました。")
+
+
+def _run_bounded(executor: cf.ProcessPoolExecutor, fn: Callable[[HourTask], _T], tasks: Iterable[HourTask], options: RunOptions) -> Iterator[_T]:
+    """同時実行を workers 件に抑えてタスクを流し、完了した順に結果を返す。"""
+    task_iter = iter(tasks)
+    pending: set[cf.Future] = set()
+    while True:
+        while len(pending) < options.workers:
+            task = next(task_iter, None)
+            if task is None:
+                break
+            pending.add(executor.submit(fn, task))
+        if not pending:
+            return
+        done, pending = cf.wait(pending, timeout=_timeout(options), return_when=cf.FIRST_COMPLETED)
+        if not done:
+            raise GenerationAborted("実行時間上限に達したため生成を中断しました。")
+        for future in done:
+            yield future.result()
+
+
+def _preallocate(path: Path, size: int) -> None:
+    """日別CSVの領域を先に確保する。容量不足を書き込み前に検出し、HDD上の断片化も減らす。"""
+    with open(path, "r+b") as f:
+        if hasattr(os, "posix_fallocate"):
+            try:
+                os.posix_fallocate(f.fileno(), 0, size)
+                return
+            except OSError as exc:
+                if exc.errno == 28:  # ENOSPC
+                    raise
+        f.truncate(size)
+
+
 def run_generation(
     config: GenerationConfig,
     seed: int,
@@ -153,8 +184,7 @@ def run_generation(
     progress: ProgressCallback | None = None,
 ) -> GenerationResult:
     work_dir = Path(work_dir)
-    parts_dir = work_dir / "parts"
-    parts_dir.mkdir(parents=True, exist_ok=True)
+    work_dir.mkdir(parents=True, exist_ok=True)
     progress = progress or (lambda phase, rows: None)
 
     counts = hourly_counts_for(config)
@@ -170,7 +200,7 @@ def run_generation(
             date_str=date.isoformat(),
             count=counts[h],
             chunk_size=options.chunk_size,
-            out_path=str(parts_dir / f"d{d:02d}_h{h:02d}.part.csv"),
+            out_path=str(work_dir / csv_filename(date)),
             spec=spec,
         )
         for d, date in enumerate(dates)
@@ -181,119 +211,121 @@ def run_generation(
     for var in _THREAD_ENV_VARS:  # 子プロセスへ継承させる
         os.environ[var] = "1"
 
-    files: list[OutputFile] = []
-    crcs: dict[str, int] = {}
-    daily_rows: list[dict] = []
-    status_counts: dict[int, int] = {}
-    endpoint_counts = [0] * len(config.endpoints)
-    totals = {"rows": 0, "normal_errors": 0, "spikes": 0, "spike_errors": 0}
-
     progress("running", 0)
     ctx = multiprocessing.get_context(options.mp_start_method)
     executor = cf.ProcessPoolExecutor(max_workers=options.workers, mp_context=ctx)
     try:
-        task_iter = iter(tasks)
-        pending: deque[tuple[HourTask, cf.Future]] = deque()
-
-        def fill() -> None:
-            while len(pending) < options.workers:
-                task = next(task_iter, None)
-                if task is None:
-                    return
-                pending.append((task, executor.submit(generate_hour_file, task)))
-
-        fill()
+        # 1. サイズ計算: 各時間のバイト数から、日別CSV内の書き込み位置を決める
+        sizes: dict[tuple[int, int], int] = {}
+        for size in _run_bounded(executor, measure_hour, tasks, options):
+            sizes[(size.day_index, size.hour)] = size.bytes
+        day_sizes = [len(header)] * len(dates)
+        placed: list[HourTask] = []
+        for task in tasks:  # tasks は日付・時間の昇順
+            key = (task.day_index, task.hour)
+            placed.append(replace(task, offset=day_sizes[task.day_index], expected_bytes=sizes[key]))
+            day_sizes[task.day_index] += sizes[key]
         for d, date in enumerate(dates):
-            name = csv_filename(date)
-            hasher = hashlib.sha256(header)
-            crc = zlib.crc32(header)
-            size = len(header)
-            day_status: dict[int, int] = {}
-            day_counts = {"rows": 0, "normal_errors": 0, "spikes": 0, "spike_errors": 0}
-            with open(work_dir / name, "wb") as out:
-                out.write(header)
-                for h in range(24):
-                    if counts[h] == 0:
-                        continue
-                    task, future = pending.popleft()
-                    assert (task.day_index, task.hour) == (d, h)
-                    timeout = None
-                    if options.deadline is not None:
-                        timeout = max(0.0, options.deadline - time.monotonic())
-                    try:
-                        res: HourResult = future.result(timeout=timeout)
-                    except cf.TimeoutError as exc:
-                        raise GenerationAborted("実行時間上限に達したため生成を中断しました。") from exc
-                    if res.rows != task.count:
-                        raise RuntimeError(f"件数不一致: day={d} hour={h} expected={task.count} actual={res.rows}")
-                    written, crc = _merge_into(out, res.out_path, hasher, crc)
-                    size += written
-                    os.remove(res.out_path)
+            path = work_dir / csv_filename(date)
+            with open(path, "wb") as f:
+                f.write(header)
+            _preallocate(path, day_sizes[d])
 
-                    for key in day_counts:
-                        day_counts[key] += getattr(res, key)
-                    for code, c in res.status_counts.items():
-                        day_status[code] = day_status.get(code, 0) + c
-                    for i, c in enumerate(res.endpoint_counts):
-                        endpoint_counts[i] += c
-                    totals["rows"] += res.rows
-                    fill()
-                    progress("running", totals["rows"])
-
-            for key in ("normal_errors", "spikes", "spike_errors"):
-                totals[key] += day_counts[key]
-            for code, c in day_status.items():
-                status_counts[code] = status_counts.get(code, 0) + c
-            crcs[name] = crc
-            files.append(OutputFile("csv", name, size, hasher.hexdigest(), target_date=date))
-            daily_rows.append(
-                {
-                    "date": date.isoformat(),
-                    **day_counts,
-                    "status_counts": {str(k): v for k, v in sorted(day_status.items())},
-                }
-            )
+        # 2. 書き込み: 各ワーカーが日別CSVの担当位置へ直接書き込む
+        results: list[HourResult] = []
+        rows_done = 0
+        for res in _run_bounded(executor, write_hour, placed, options):
+            expected_rows = counts[res.hour]
+            if res.rows != expected_rows:
+                raise RuntimeError(f"件数不一致: day={res.day_index} hour={res.hour} expected={expected_rows} actual={res.rows}")
+            results.append(res)
+            rows_done += res.rows
+            progress("running", rows_done)
     except BaseException:
         _kill_pool(executor)
         raise
     else:
         executor.shutdown(wait=True)
-    finally:
-        shutil.rmtree(parts_dir, ignore_errors=True)
 
+    for d, date in enumerate(dates):
+        actual = (work_dir / csv_filename(date)).stat().st_size
+        if actual != day_sizes[d]:
+            raise RuntimeError(f"日別CSVのサイズが一致しません: {csv_filename(date)} expected={day_sizes[d]} actual={actual}")
+
+    totals, status_counts, endpoint_counts, daily_rows = _aggregate(config, dates, results)
+
+    # 3. 圧縮: 日別CSVを1回だけ読み、ZIPへの書き込みとハッシュ計算を同時に行う
     progress("packaging", totals["rows"])
     stats = _build_stats(config, counts, totals, status_counts, endpoint_counts, daily_rows)
-    manifest = _build_manifest(config, seed, options, stats, files)
-    manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+    zip_name = zip_filename(config)
+    files: list[OutputFile] = []
+    with zipfile.ZipFile(
+        work_dir / zip_name, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True, compresslevel=options.zip_compresslevel
+    ) as zf:
+        for d, date in enumerate(dates):
+            name = csv_filename(date)
+            sha256 = _zip_csv(zf, work_dir / name, name, day_sizes[d])
+            files.append(OutputFile("csv", name, day_sizes[d], sha256, target_date=date))
+            _check_deadline(options)
+        manifest = _build_manifest(config, seed, options, stats, files)
+        manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+        zf.writestr(MANIFEST_NAME, manifest_bytes)
     (work_dir / MANIFEST_NAME).write_bytes(manifest_bytes)
     files.append(OutputFile("manifest", MANIFEST_NAME, len(manifest_bytes), hashlib.sha256(manifest_bytes).hexdigest()))
-
-    zip_name = zip_filename(config)
-    _write_zip(work_dir / zip_name, work_dir, [f for f in files if f.kind == "csv"], crcs, manifest_bytes, options)
-    if options.deadline is not None and time.monotonic() > options.deadline:
-        raise GenerationAborted("実行時間上限に達したため生成を中断しました。")
+    _check_deadline(options)
     files.append(OutputFile("zip", zip_name, (work_dir / zip_name).stat().st_size, _sha256_file(work_dir / zip_name)))
 
     return GenerationResult(files=files, total_rows=totals["rows"], stats=stats, manifest=manifest)
 
 
-def _write_zip(path: Path, work_dir: Path, csv_files: list[OutputFile], crcs: dict[str, int], manifest: bytes, options: RunOptions) -> None:
-    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True, compresslevel=options.zip_compresslevel) as zf:
-        for f in csv_files:
-            zf.write(work_dir / f.filename, arcname=f.filename)
-        zf.writestr(MANIFEST_NAME, manifest)
-    # 日別CSVとZIP内のエントリが一致することをCRC32・サイズで確認する
-    with zipfile.ZipFile(path) as zf:
-        for f in csv_files:
-            info = zf.getinfo(f.filename)
-            if info.CRC != crcs[f.filename] or info.file_size != f.size:
-                raise RuntimeError(f"ZIP内容の検証に失敗しました: {f.filename}")
+def _aggregate(config: GenerationConfig, dates: list[dt.date], results: list[HourResult]):
+    totals = {"rows": 0, "normal_errors": 0, "spikes": 0, "spike_errors": 0}
+    status_counts: dict[int, int] = {}
+    endpoint_counts = [0] * len(config.endpoints)
+    per_day = [{"rows": 0, "normal_errors": 0, "spikes": 0, "spike_errors": 0, "status": {}} for _ in dates]
+    for res in results:
+        day = per_day[res.day_index]
+        for key in totals:
+            totals[key] += getattr(res, key)
+            day[key] += getattr(res, key)
+        for code, c in res.status_counts.items():
+            status_counts[code] = status_counts.get(code, 0) + c
+            day["status"][code] = day["status"].get(code, 0) + c
+        for i, c in enumerate(res.endpoint_counts):
+            endpoint_counts[i] += c
+    daily_rows = [
+        {
+            "date": date.isoformat(),
+            "rows": day["rows"],
+            "normal_errors": day["normal_errors"],
+            "spikes": day["spikes"],
+            "spike_errors": day["spike_errors"],
+            "status_counts": {str(k): v for k, v in sorted(day["status"].items())},
+        }
+        for date, day in zip(dates, per_day)
+    ]
+    return totals, status_counts, endpoint_counts, daily_rows
+
+
+def _zip_csv(zf: zipfile.ZipFile, path: Path, arcname: str, size: int) -> str:
+    """CSVを1回読みながらZIPへ書き込み、SHA-256を返す。ZIP内のCRC・サイズとも照合する。"""
+    hasher = hashlib.sha256()
+    crc = 0
+    with open(path, "rb") as src, zf.open(arcname, "w", force_zip64=size >= zipfile.ZIP64_LIMIT) as dst:
+        while block := src.read(_READ_BLOCK):
+            hasher.update(block)
+            crc = zlib.crc32(block, crc)
+            dst.write(block)
+    info = zf.getinfo(arcname)
+    if info.CRC != crc or info.file_size != size:
+        raise RuntimeError(f"ZIP内容の検証に失敗しました: {arcname}")
+    return hasher.hexdigest()
 
 
 def _sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
-        for block in iter(lambda: f.read(1024 * 1024), b""):
+        while block := f.read(_READ_BLOCK):
             h.update(block)
     return h.hexdigest()
 
