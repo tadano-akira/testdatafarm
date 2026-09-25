@@ -76,7 +76,8 @@ wait $MON_PID 2>/dev/null || true
   cat "$OUT/result.txt"
   echo "--- server during run (max / avg) ---"
   awk -F, 'NR>1{n++; for(i=3;i<=10;i++){s[i]+=$i; if($i>m[i]||n==1)m[i]=$i}; if($11!="200")bad++}
-    END{split("cpu_busy_pct load1 mem_available_mb swap_used_mb disk_read_mb_s disk_write_mb_s bench_mem_mb public_latency_ms",h," ");
+    END{if(n==0){print "監視データなし(5秒未満で終了)"; exit}
+        split("cpu_busy_pct load1 mem_available_mb swap_used_mb disk_read_mb_s disk_write_mb_s bench_mem_mb public_latency_ms",h," ");
         for(i=3;i<=10;i++) printf "%-18s max %8.1f  avg %8.1f\n", h[i-2], m[i], s[i]/n;
         printf "mem_available_mb の最小値は monitor.csv を参照\npublic non-200 responses: %d / %d\n", bad+0, n}' "$OUT/monitor.csv"
   echo "min mem_available_mb: $(awk -F, 'NR>1{if(min==""||$5<min)min=$5} END{print min}' "$OUT/monitor.csv")"
