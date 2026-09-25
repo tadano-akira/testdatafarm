@@ -1,0 +1,25 @@
+{{ formset.management_form }}
+{% if formset.non_form_errors %}<div class="errorlist">{{ formset.non_form_errors }}</div>{% endif %}
+{% if section_errors %}<ul class="errorlist">{% for e in section_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+<div class="table-wrap">
+<table>
+  <thead>
+    <tr>{% for field in formset.empty_form.visible_fields %}{% if field.name != "DELETE" %}<th>{{ field.label }}</th>{% endif %}{% endfor %}<th>削除</th></tr>
+  </thead>
+  <tbody id="{{ formset.prefix }}-rows">
+    {% for form in formset.forms %}
+      <tr>
+        {% for field in form.visible_fields %}{% if field.name != "DELETE" %}<td>{{ field }}{{ field.errors }}</td>{% endif %}{% endfor %}
+        <td>{{ form.DELETE }}</td>
+      </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+<template id="{{ formset.prefix }}-empty">
+  <tr>
+    {% for field in formset.empty_form.visible_fields %}{% if field.name != "DELETE" %}<td>{{ field }}</td>{% endif %}{% endfor %}
+    <td>{{ formset.empty_form.DELETE }}</td>
+  </tr>
+</template>
+<div class="actions"><button type="button" data-add-row="{{ formset.prefix }}">行を追加</button></div>

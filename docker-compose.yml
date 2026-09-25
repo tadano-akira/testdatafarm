@@ -1,0 +1,71 @@
+# 個人サーバー 用の構成。Web・生成ワーカー・定期処理・DB・キューをプロセス(コンテナ)ごとに分離する。
+# DB・Redis はポートを公開しない。外部に出すのは nginx の 80 番のみ(TLS はトンネル等で終端する想定)。
+x-app: &app
+  build: .
+  env_file: .env
+  restart: unless-stopped
+  depends_on: [db, redis]
+  volumes:
+    - ${LOGSVC_HOST_DATA_DIR:-./data}:/data
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data   # SSD(Dockerの既定領域)
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+
+  web:
+    <<: *app
+    command: >
+      sh -c "python manage.py migrate --noinput &&
+             python manage.py collectstatic --noinput &&
+             gunicorn config.wsgi:application -b 0.0.0.0:8000 -w 2 --timeout 60"
+    volumes:
+      - ${LOGSVC_HOST_DATA_DIR:-./data}:/data
+      - static:/app/staticfiles
+
+  # 生成キュー専用ワーカー。solo プールで1プロセスのみ起動し、その中から生成子プロセス3つを起動する。
+  # nice で優先度を下げ、生成中も Web 応答を維持しやすくする。
+  worker:
+    <<: *app
+    command: >
+      nice -n 10 celery -A config worker -Q generate -P solo -c 1
+      --prefetch-multiplier=1 -n generate@%h --loglevel=INFO
+    environment:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+    stop_grace_period: 30s
+
+  # 期限切れ処理・ファイル削除・停滞検出・取りこぼし回収(1分間隔)。生成キューとは独立に動く。
+  scheduler:
+    <<: *app
+    command: ["python", "manage.py", "run_maintenance", "--loop", "60"]
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on: [web]
+    ports:
+      - "80:80"
+    volumes:
+      - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - static:/srv/static:ro
+      - ${LOGSVC_HOST_DATA_DIR:-./data}:/data:ro
+
+volumes:
+  pgdata:
+  redisdata:
+  static:

@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block head_title %}マイページ{% endblock %}
+{% block content %}
+<h1>マイページ</h1>
+<p class="muted">{{ user.email }} でログイン中。生成ファイルは完了から24時間で取得できなくなり、削除されます。保存条件から再生成できます。</p>
+{% if not service.accepting_jobs %}
+  <div class="notice warn">{{ service.suspend_message|default:"現在、新規の生成受付を停止しています。" }}</div>
+{% endif %}
+<div class="actions">
+  <a class="button primary" href="{% url 'logsvc:job_new' %}">新しい条件で生成</a>
+  <a class="button" href="{% url 'logsvc:preset_list' %}">保存条件から生成</a>
+</div>
+
+<h2>ジョブ一覧</h2>
+{% if jobs %}
+<div class="table-wrap"><table>
+  <thead><tr><th>登録日時</th><th>期間</th><th class="num">総件数</th><th>状態</th><th>取得期限</th><th>ダウンロード</th><th></th></tr></thead>
+  <tbody>
+  {% for job in jobs %}
+    <tr>
+      <td>{{ job.created_at|date:"Y-m-d H:i" }}</td>
+      <td>{{ job.config_snapshot.start_date }} から {{ job.config_snapshot.num_days }}日</td>
+      <td class="num">{{ job.planned_rows|intcomma }}</td>
+      <td><span class="badge {{ job.status }}">{{ job.get_status_display }}</span>{% if job.is_active %} {{ job.progress_percent }}%{% endif %}</td>
+      <td>{% if job.expires_at %}{{ job.expires_at|date:"m-d H:i" }}{% else %}—{% endif %}</td>
+      <td>
+        {% if job.status == "completed" and job.expires_at > now %}
+          {% for f in job.files.all %}{% if f.kind == "zip" %}<a href="{% url 'logsvc:file_download' f.id %}">ZIP</a>{% endif %}{% endfor %}
+        {% else %}—{% endif %}
+      </td>
+      <td><a href="{% url 'logsvc:job_detail' job.id %}">詳細</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+<p class="muted">日時は {{ timezone_label }}。ジョブ履歴は90日間保持します。</p>
+{% else %}
+<div class="panel">まだジョブはありません。「新しい条件で生成」から始めてください。</div>
+{% endif %}
+{% endblock %}

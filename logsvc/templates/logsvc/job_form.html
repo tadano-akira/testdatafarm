@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block head_title %}{% if edit_preset %}保存条件の編集{% else %}生成条件{% endif %}{% endblock %}
+{% block content %}
+<h1>{% if edit_preset %}保存条件の編集: {{ edit_preset.name }}{% elif preview %}生成前の確認{% else %}生成条件の入力{% endif %}</h1>
+{% if preset and not edit_preset %}<p class="muted">保存条件「{{ preset.name }}」を呼び出しています。</p>{% endif %}
+{% if not service.accepting_jobs %}
+  <div class="notice warn">{{ service.suspend_message|default:"現在、新規の生成受付を停止しています。条件の保存は可能です。" }}</div>
+{% endif %}
+
+<form method="post" action="{% url 'logsvc:job_preview' %}" novalidate {% if preview %}data-preview-form{% endif %}>
+  {% csrf_token %}
+  {# Enterキーでの暗黙送信は常に「確認」にする(保存・生成ボタンを誤って押さないため) #}
+  <button type="submit" tabindex="-1" aria-hidden="true" style="position:absolute;left:-9999px">確認</button>
+  <input type="hidden" name="submit_token" value="{{ submit_token }}">
+  {% if preset %}<input type="hidden" name="preset_id" value="{{ preset.id }}">{% endif %}
+  {% if forms.section_errors.general %}<div class="notice error">{% for e in forms.section_errors.general %}{{ e }}<br>{% endfor %}</div>{% endif %}
+  {% if forms.has_errors %}<div class="notice error">入力内容にエラーがあります。各項目を確認してください。</div>{% endif %}
+
+  {% if preview %}
+    {% include "logsvc/_preview.html" %}
+    {% if not preview.errors and not edit_preset %}
+      <div class="actions">
+        <button type="submit" class="primary" data-requires-preview formaction="{% url 'logsvc:job_create' %}" {% if not service.accepting_jobs %}disabled{% endif %}>この条件で生成する</button>
+        <span class="muted" data-preview-stale hidden>条件が変更されました。下の「変更内容で再確認」を押してください。</span>
+      </div>
+    {% endif %}
+    <h2 class="section-title">生成条件の変更</h2>
+  {% endif %}
+
+  <p class="muted">
+    ログの日時は {{ timezone_label }} 固定です。URLはログ内の文字列としてのみ使用し、実際のアクセスは行いません。
+    URLやパスにパスワード・トークン等の秘密情報を記入しないでください。
+  </p>
+
+  <section class="panel">
+    <h2>基本条件</h2>
+    {% include "logsvc/_field.html" with field=forms.basic.avg_requests_per_hour help="24時間平均。1〜100,000件/時。1日の総件数は この値×24 です。" %}
+    {% include "logsvc/_field.html" with field=forms.basic.start_date help="YYYYMMDD または YYYY-MM-DD。" %}
+    {% include "logsvc/_field.html" with field=forms.basic.num_days help="1〜10日。1日1ファイルで出力します。" %}
+    {% include "logsvc/_field.html" with field=forms.basic.error_rate_percent help="0〜100%、小数点以下6桁まで。全行を独立に抽選する確率です(件数の保証ではありません)。" %}
+    {% include "logsvc/_field.html" with field=forms.basic.spike_rate_percent help="通常エラーでない行を対象に抽選する確率。スパイク行の50%は500、残りは200のまま、応答時間が5,000〜15,000msになります。" %}
+    {% include "logsvc/_field.html" with field=forms.basic.base_url help="http/https、最大512文字。クエリー・フラグメント・ユーザー情報は不可。末尾は / に正規化します。" %}
+    <details>
+      <summary>詳細設定</summary>
+      {% include "logsvc/_field.html" with field=forms.basic.seed help="0〜4294967295。同じ条件・シード・生成環境なら同じCSVを再現します。" %}
+    </details>
+  </section>
+
+  <section class="panel">
+    <h2>時間帯別配分(オンピーク/オフピーク)</h2>
+    <p class="muted">
+      割合は「その時間帯全体に割り当てる1日総件数の割合」です。例: 01:00–05:00 に 10% なら4時間合計で10%(1時間2.5%)。
+      開始は含み、終了は含みません。日付をまたぐ場合は2区間に分けてください。重複は不可、合計は100%以下。
+      未指定の時間には残りの割合を均等に配分します。何も指定しなければ24時間均等です。
+    </p>
+    {% include "logsvc/_formset.html" with formset=forms.bands section_errors=forms.section_errors.time_bands %}
+  </section>
+
+  <section class="panel">
+    <h2>エンドポイント</h2>
+    <p class="muted">
+      相対パスは base URL の配下に連結します(先頭の / は不要)。空欄は base URL そのもの。
+      重みは合計100である必要はなく、合計で正規化して抽選します。<code>{id}</code> はそのまま出力します。
+    </p>
+    {% include "logsvc/_formset.html" with formset=forms.endpoints section_errors=forms.section_errors.endpoints %}
+  </section>
+
+  <section class="panel">
+    <h2>通常エラーのステータス内訳</h2>
+    <p class="muted">400〜599。通常エラー行のコードを重みで抽選します。スパイク由来の500はこの内訳とは別に追加されます。</p>
+    {% include "logsvc/_formset.html" with formset=forms.error_statuses section_errors=forms.section_errors.error_statuses %}
+  </section>
+
+  <section class="panel">
+    <h2>条件の保存</h2>
+    {% include "logsvc/_field.html" with field=forms.basic.preset_name help="名前を付けて保存すると、生成せずに条件だけを保存できます。" %}
+    <div class="actions">
+      {% if edit_preset %}
+        <button type="submit" formaction="{% url 'logsvc:preset_edit' edit_preset.id %}">保存条件を更新</button>
+      {% else %}
+        <button type="submit" formaction="{% url 'logsvc:preset_list' %}">この条件を保存</button>
+      {% endif %}
+    </div>
+  </section>
+
+  <div class="actions">
+    <button type="submit" class="primary">{% if preview %}変更内容で再確認{% else %}件数・容量を確認{% endif %}</button>
+  </div>
+</form>
+{% endblock %}

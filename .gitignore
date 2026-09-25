@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+db.sqlite3
+.env
+data/
+staticfiles/
+# 既存スクリプトの出力(大容量)
+logs/

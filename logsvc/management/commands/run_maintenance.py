@@ -1,0 +1,25 @@
+import time
+
+from django.core.management.base import BaseCommand
+
+from logsvc import services
+
+
+class Command(BaseCommand):
+    help = "期限切れ処理・ファイル削除・停滞ジョブ検出・取りこぼし回収・孤立ファイル回収を実行する(1分間隔で実行する想定)。"
+
+    def add_arguments(self, parser):
+        parser.add_argument("--loop", type=int, default=0, help="指定秒ごとに繰り返す(コンテナ常駐用)。0なら1回だけ実行。")
+
+    def handle(self, *args, loop: int, **options):
+        while True:
+            try:
+                summary = services.run_maintenance()
+                self.stdout.write(str(summary))
+            except Exception as exc:  # 常駐時は1回の失敗で止めない
+                if not loop:
+                    raise
+                self.stderr.write(f"maintenance failed: {exc!r}")
+            if not loop:
+                return
+            time.sleep(loop)

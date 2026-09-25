@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block head_title %}取得期限切れ{% endblock %}
+{% block content %}
+<h1>取得期限が過ぎています</h1>
+<div class="panel">
+  <p>このファイルは生成完了から24時間の取得期限を過ぎたため、ダウンロードできません。ファイルは自動削除されます。</p>
+  <p>同じ条件はジョブ詳細から再生成できます。</p>
+  <div class="actions"><a class="button primary" href="{% url 'logsvc:job_detail' job.id %}">ジョブ詳細へ</a></div>
+</div>
+{% endblock %}

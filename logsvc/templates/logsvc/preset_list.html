@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block head_title %}保存条件{% endblock %}
+{% block content %}
+<h1>保存条件</h1>
+<p class="muted">保存条件は24時間削除の対象外です。編集・削除しても、過去ジョブの条件は変わりません。</p>
+<div class="actions"><a class="button" href="{% url 'logsvc:job_new' %}">新しい条件を作成</a></div>
+{% if presets %}
+<div class="table-wrap"><table>
+  <thead><tr><th>条件名</th><th>期間</th><th>平均件数/時</th><th>更新日時</th><th>操作</th></tr></thead>
+  <tbody>
+  {% for p in presets %}
+    <tr>
+      <td>{{ p.name }}</td>
+      <td>{{ p.config.num_days }}日</td>
+      <td>{{ p.config.avg_requests_per_hour }}</td>
+      <td>{{ p.updated_at|date:"Y-m-d H:i" }}</td>
+      <td>
+        <a class="button primary" href="{% url 'logsvc:job_new' %}?preset={{ p.id }}">呼び出して生成</a>
+        <a class="button" href="{% url 'logsvc:preset_edit' p.id %}">変更</a>
+        <form class="inline" method="post" action="{% url 'logsvc:preset_duplicate' p.id %}">{% csrf_token %}<button type="submit">複製</button></form>
+        <form class="inline" method="post" action="{% url 'logsvc:preset_delete' p.id %}" onsubmit="return confirm('「{{ p.name|escapejs }}」を削除しますか?');">{% csrf_token %}<button type="submit" class="danger">削除</button></form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}
+<div class="panel">保存条件はまだありません。条件入力画面の「この条件を保存」から保存できます。</div>
+{% endif %}
+{% endblock %}

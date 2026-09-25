@@ -1,0 +1,13 @@
+.venv
+.git
+__pycache__
+*.pyc
+.pytest_cache
+.ipynb_checkpoints
+data
+staticfiles
+logs
+*.ipynb
+*.csv
+db.sqlite3
+.env

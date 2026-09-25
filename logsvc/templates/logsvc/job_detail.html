@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block head_title %}ジョブ詳細{% endblock %}
+{% block content %}
+<h1>ジョブ詳細</h1>
+<p class="muted">ID: {{ job.id }}</p>
+
+<section class="panel" {% if job.is_active %}data-status-url="{% url 'logsvc:job_status' job.id %}"{% endif %}>
+  <p>状態: <span class="badge {{ job.status }}" id="status-label">{{ job.get_status_display }}</span></p>
+  {% if job.is_active %}
+    <div class="progress"><div id="progress-bar" style="width: {{ job.progress_percent }}%"></div></div>
+    <p class="muted">生成済み <span id="generated-rows">{{ job.generated_rows|intcomma }}</span> / {{ job.planned_rows|intcomma }} 行。待機・生成・圧縮の順に進みます。</p>
+  {% endif %}
+  {% if job.status == "failed" %}
+    <div class="notice error">生成に失敗しました。{{ job.error_summary }}</div>
+  {% endif %}
+  <table>
+    <tr><th>登録</th><td>{{ job.created_at|date:"Y-m-d H:i:s" }}</td></tr>
+    {% if job.started_at %}<tr><th>生成開始</th><td>{{ job.started_at|date:"Y-m-d H:i:s" }}</td></tr>{% endif %}
+    {% if job.completed_at %}<tr><th>完了</th><td>{{ job.completed_at|date:"Y-m-d H:i:s" }}</td></tr>{% endif %}
+    {% if job.expires_at %}<tr><th>取得期限</th><td>{{ job.expires_at|date:"Y-m-d H:i:s" }}{% if not downloadable %}(期限切れ){% endif %}</td></tr>{% endif %}
+    <tr><th>乱数シード</th><td>{{ job.seed }}</td></tr>
+    <tr><th>生成アルゴリズム版</th><td>{{ job.generator_version }}</td></tr>
+  </table>
+  <p class="muted">日時は {{ timezone_label }}。</p>
+</section>
+
+{% if downloadable %}
+<h2>ダウンロード</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>ファイル</th><th>種類</th><th class="num">サイズ</th><th>SHA-256</th></tr></thead>
+  <tbody>
+  {% for f in other_files %}
+    <tr><td><a href="{% url 'logsvc:file_download' f.id %}">{{ f.filename }}</a></td><td>{{ f.get_kind_display }}</td><td class="num">{{ f.size|filesizeformat }}</td><td><code>{{ f.sha256|truncatechars:20 }}</code></td></tr>
+  {% endfor %}
+  {% for f in csv_files %}
+    <tr><td><a href="{% url 'logsvc:file_download' f.id %}">{{ f.filename }}</a></td><td>{{ f.get_kind_display }}</td><td class="num">{{ f.size|filesizeformat }}</td><td><code>{{ f.sha256|truncatechars:20 }}</code></td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endif %}
+
+{% if job.stats %}
+<h2>実測集計</h2>
+<div class="stats">
+  <div class="stat"><div class="label">総行数</div><div class="value">{{ job.stats.total_rows|intcomma }}</div></div>
+  <div class="stat"><div class="label">通常エラー(実測 / 指定率)</div><div class="value">{{ job.stats.normal_errors|intcomma }}</div><div class="muted">実測 {{ observed.normal_error|floatformat:6 }}% / 指定 {{ config.error_rate_percent }}%</div></div>
+  <div class="stat"><div class="label">スパイク(うち500)</div><div class="value">{{ job.stats.spikes|intcomma }}({{ job.stats.spike_errors|intcomma }})</div><div class="muted">実測 {{ observed.spike|floatformat:6 }}% / 指定 {{ config.spike_rate_percent }}%</div></div>
+  <div class="stat"><div class="label">最終エラー(4xx+5xx)</div><div class="value">{{ job.stats.final_errors|intcomma }}</div><div class="muted">実測 {{ observed.final_error|floatformat:6 }}% / 期待値 {{ expected.final_error|floatformat:6 }}%</div></div>
+</div>
+<h3>ステータス別件数</h3>
+<div class="table-wrap"><table>
+  <thead><tr><th>ステータス</th><th class="num">件数</th></tr></thead>
+  <tbody>{% for code, c in job.stats.status_counts.items %}<tr><td>{{ code }}</td><td class="num">{{ c|intcomma }}</td></tr>{% endfor %}</tbody>
+</table></div>
+<p class="muted">指定率は確率です。実測値は確率的に変動します。</p>
+{% endif %}
+
+<h2>生成条件</h2>
+<div class="table-wrap"><table>
+  <tr><th>平均リクエスト数</th><td>{{ config.avg_requests_per_hour|intcomma }} 件/時</td></tr>
+  <tr><th>期間</th><td>{{ config.start_date }} から {{ config.num_days }}日</td></tr>
+  <tr><th>通常エラー率 / スパイク発生率</th><td>{{ config.error_rate_percent }}% / {{ config.spike_rate_percent }}%</td></tr>
+  <tr><th>base URL</th><td>{{ config.base_url }}</td></tr>
+  <tr><th>時間帯</th><td>{% for b in config.time_bands %}{{ b.kind }} {{ b.start }}–{{ b.end }}時 {{ b.percent }}%<br>{% empty %}未指定(均等){% endfor %}</td></tr>
+  <tr><th>エンドポイント</th><td>{% for e in config.endpoints %}{{ e.method }} {{ e.path|default:"(空)" }} ×{{ e.weight }}<br>{% endfor %}</td></tr>
+  <tr><th>エラー内訳</th><td>{% for s in config.error_statuses %}{{ s.code }} ×{{ s.weight }}{% if not forloop.last %}, {% endif %}{% endfor %}</td></tr>
+</table></div>
+
+<div class="actions">
+  {% if not job.is_active %}
+  <form method="post" action="{% url 'logsvc:job_regenerate' job.id %}" class="inline">
+    {% csrf_token %}<input type="hidden" name="mode" value="same_seed"><input type="hidden" name="submit_token" value="{{ token_same }}">
+    <button type="submit">同じ条件・同じシードで再生成</button>
+  </form>
+  <form method="post" action="{% url 'logsvc:job_regenerate' job.id %}" class="inline">
+    {% csrf_token %}<input type="hidden" name="mode" value="new_seed"><input type="hidden" name="submit_token" value="{{ token_new }}">
+    <button type="submit">同じ条件・新しい乱数で生成</button>
+  </form>
+  {% endif %}
+  <a class="button" href="{% url 'logsvc:job_new' %}?from_job={{ job.id }}">条件を編集して新規作成</a>
+</div>
+{% endblock %}

@@ -1,0 +1,9 @@
+path,log_count
+/api/v1/user,194406494
+/api/v1/products,143991418
+/api/v1/products/{id},108011887
+/api/v1/orders,100807873
+/api/v1/cart,57595460
+/api/v1/login,57593141
+/api/v1/cart/items,43198910
+/api/v1/logout,14394811

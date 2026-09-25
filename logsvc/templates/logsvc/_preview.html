@@ -1,0 +1,45 @@
+{% load humanize %}
+<section class="panel" id="preview">
+  {% for e in preview.errors %}<div class="notice error">{{ e }}</div>{% endfor %}
+  {% for w in preview.warnings %}<div class="notice warn">{{ w }}</div>{% endfor %}
+
+  <div class="stats">
+    <div class="stat"><div class="label">1日の総件数</div><div class="value">{{ preview.requests_per_day|intcomma }}</div></div>
+    <div class="stat"><div class="label">全期間の総件数</div><div class="value">{{ preview.total_requests|intcomma }}</div></div>
+    <div class="stat"><div class="label">CSV概算容量</div><div class="value">{{ preview.csv_bytes|filesizeformat }}</div></div>
+    <div class="stat"><div class="label">通常エラー 期待件数</div><div class="value">{{ preview.expected.normal_errors|floatformat:2|intcomma }}</div></div>
+    <div class="stat"><div class="label">スパイク 期待件数</div><div class="value">{{ preview.expected.spikes|floatformat:2|intcomma }}</div></div>
+    <div class="stat"><div class="label">最終エラー率 期待値</div><div class="value">{{ preview.expected.final_error_rate_percent|floatformat:8 }}%</div></div>
+  </div>
+
+  <p class="muted">
+    エラー・スパイクは確率方式です。期待件数どおりになる保証はなく、0件や複数件になることがあります。
+    最終エラー率 = 通常エラー率 E + (1−E) × スパイク発生率 S × 0.5。
+    容量は1行約{{ preview.row_bytes|floatformat:0 }}バイト(応答時間5桁の安全側)で見積もっています。ZIP作成時は一時的に追加の容量を使います。
+  </p>
+
+  <h3>日別ファイル</h3>
+  <p>{{ preview.config.start_date|date:"Y-m-d" }} から {{ preview.config.num_days }}日分({% for d in preview.config.dates %}{{ d|date:"Y-m-d" }}{% if not forloop.last %}, {% endif %}{% endfor %})。各日 {{ preview.requests_per_day|intcomma }}件。</p>
+
+  <h3>時間帯グループ</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>時間帯</th><th>区分</th><th class="num">1日内割合</th><th class="num">区間の件数</th><th class="num">1時間あたり</th></tr></thead>
+    <tbody>
+    {% for g in preview.groups %}
+      <tr><td>{{ g.range }}</td><td>{{ g.label }}</td><td class="num">{{ g.percent }}%</td><td class="num">{{ g.count|intcomma }}</td><td class="num">{{ g.per_hour|floatformat:2|intcomma }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+
+  <details>
+    <summary>時間別件数(毎日同じ)</summary>
+    <div class="table-wrap"><table>
+      <thead><tr><th>時間</th><th>区分</th><th class="num">件数</th><th class="num">1日内割合</th></tr></thead>
+      <tbody>
+      {% for h in preview.hourly %}
+        <tr><td>{{ h.hour|stringformat:"02d" }}:00–</td><td>{{ h.label }}</td><td class="num">{{ h.count|intcomma }}</td><td class="num">{{ h.ratio|floatformat:4 }}%</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </details>
+</section>
