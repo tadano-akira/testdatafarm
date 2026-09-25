@@ -7,5 +7,3 @@ db.sqlite3
 .env
 data/
 staticfiles/
-# 既存スクリプトの出力(大容量)
-logs/

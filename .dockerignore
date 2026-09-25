@@ -6,8 +6,6 @@ __pycache__
 .ipynb_checkpoints
 data
 staticfiles
-logs
-*.ipynb
-*.csv
+docs
 db.sqlite3
 .env

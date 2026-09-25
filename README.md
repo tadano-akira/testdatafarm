@@ -1,7 +1,7 @@
 # TestDataFarm
 
 検証用のテストデータを生成するWebサービスです。現在の機能は、架空のアクセスログ(CSV)を条件指定で生成し、マイページからダウンロードすることです。
-仕様は `Dummy_Log_Service_Specification.md`(v0.1)に基づきます。既存の `generate_dummy_logs.py` を基盤に、生成コアを `generator/` へ分離・改修しています。
+仕様は [docs/Dummy_Log_Service_Specification.md](docs/Dummy_Log_Service_Specification.md)(v0.1)に基づきます。生成コア(`generator/`)は、以前の単体スクリプト `generate_dummy_logs.py` を基盤に改修したものです。元のスクリプトと解析用のノートブックはこのリポジトリには含めていません。
 
 指定URLへの実アクセスは行いません。URLはログ内の文字列としてのみ使用します。
 
@@ -14,9 +14,8 @@
 | `config/` | Django設定、Celery設定 |
 | `tests/` | 受入条件(仕様書第16節)に対応するテスト |
 | `scripts/benchmark.py` | 指定サーバーでの稼働検証用(仕様書第15.2節) |
-| `docker-compose.yml` / `deploy/` | 個人サーバー向けの本番構成(web / worker / scheduler / db / redis / nginx) |
-
-既存の `generate_dummy_logs.py`、`log_generator_lib.py`、ノートブック、`logs/` は変更していません。
+| `docker-compose.yml` / `deploy/` | 個人サーバー向けの本番構成(web / worker / scheduler / db / redis / nginx / cloudflared) |
+| `docs/` | 仕様書などの資料 |
 
 ## 開発環境(Windows / ローカル)
 

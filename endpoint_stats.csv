@@ -1,9 +1,0 @@
-path,log_count,avg_ms,p95_ms
-/api/v1/user,194406494,22.31,49.0
-/api/v1/products,143991418,22.31,49.0
-/api/v1/products/{id},108011887,22.31,49.0
-/api/v1/orders,100807873,22.3,49.0
-/api/v1/cart,57595460,22.32,49.0
-/api/v1/login,57593141,22.32,49.0
-/api/v1/cart/items,43198910,22.29,49.0
-/api/v1/logout,14394811,22.32,49.0
