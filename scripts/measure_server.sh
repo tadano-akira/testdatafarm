@@ -36,7 +36,7 @@ monitor() {
     read -r ct1 ci1 < <(cpu_snapshot)
     read -r dr1 dw1 < <(disk_snapshot)
     local busy load mem swap rd wr bmem lat code
-    busy=$(awk -v t=$((ct1-ct0)) -v i=$((ci1-ci0)) 'BEGIN{printf "%.1f", t>0 ? (t-i)*100/t : 0}')
+    busy=$(awk -v t=$((ct1-ct0)) -v i=$((ci1-ci0)) 'BEGIN{printf "%.1f", (t>0 ? (t-i)*100/t : 0)}')
     rd=$(awk -v s=$((dr1-dr0)) -v n=$INTERVAL 'BEGIN{printf "%.1f", s*512/1048576/n}')
     wr=$(awk -v s=$((dw1-dw0)) -v n=$INTERVAL 'BEGIN{printf "%.1f", s*512/1048576/n}')
     load=$(cut -d' ' -f1 /proc/loadavg)
