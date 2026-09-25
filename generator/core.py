@@ -27,6 +27,7 @@ _PURPOSE_TIMESTAMP = 0
 _PURPOSE_ROWS = 1
 
 CSV_COLUMNS_BASE = ("timestamp", "method", "path", "status_code", "response_time_ms")
+_WRITE_BATCH_ROWS = 4096  # 1回に文字列化して書き込む行数(最大長URLでも約8MB)
 
 
 @dataclass(frozen=True)
@@ -225,14 +226,19 @@ def write_hour(task: HourTask) -> HourResult:
     with open(task.out_path, "r+b") as out:
         out.seek(task.offset)
         for c in _iter_chunks(task):
-            data = "".join(
-                [
-                    f"{ts_strings[s]},{fields[e]},{st},{rt}{suffixes[e]}"
-                    for s, e, st, rt in zip(c.seconds.tolist(), c.ep_idx.tolist(), c.status.tolist(), c.response.tolist())
-                ]
-            ).encode("utf-8")
-            out.write(data)
-            result.bytes_written += len(data)
+            # 文字列の組み立て・エンコードは小分けにし、チャンク全体の文字列を同時に抱えない
+            for i in range(0, len(c.ep_idx), _WRITE_BATCH_ROWS):
+                batch = slice(i, i + _WRITE_BATCH_ROWS)
+                data = "".join(
+                    [
+                        f"{ts_strings[s]},{fields[e]},{st},{rt}{suffixes[e]}"
+                        for s, e, st, rt in zip(
+                            c.seconds[batch].tolist(), c.ep_idx[batch].tolist(), c.status[batch].tolist(), c.response[batch].tolist()
+                        )
+                    ]
+                ).encode("utf-8")
+                out.write(data)
+                result.bytes_written += len(data)
 
             status_totals += np.bincount(c.status, minlength=600)[:600]
             endpoint_totals += np.bincount(c.ep_idx, minlength=n_endpoints)
