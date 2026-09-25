@@ -27,6 +27,8 @@ cpu_snapshot() { awk '/^cpu /{idle=$5+$6; total=0; for(i=2;i<=NF;i++) total+=$i;
 disk_snapshot() { awk -v d="$DISK" '$3==d{print $6, $10}' /proc/diskstats; }  # 読み取り・書き込みセクタ数
 
 monitor() {
+  # 監視は計測の補助なので、1回の取得失敗で止めない(read は改行なしの出力で非0を返す)
+  set +e +o pipefail
   echo "time,elapsed_s,cpu_busy_pct,load1,mem_available_mb,swap_used_mb,disk_read_mb_s,disk_write_mb_s,bench_mem_mb,public_latency_ms,public_status" > "$OUT/monitor.csv"
   local start; start=$(date +%s)
   read -r ct0 ci0 < <(cpu_snapshot)
