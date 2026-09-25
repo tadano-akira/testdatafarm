@@ -49,68 +49,25 @@ $env:LOGSVC_DEV_EAGER = "1"   # Redis・ワーカーなしで、登録時にそ�
 ## 本番環境(個人サーバー / Ubuntu)
 
 1. HDDを準備します(次節「HDDの準備」)。
-2. `.env.example` を `.env` にコピーし、秘密鍵・DBパスワード・ドメイン・メール・Google認証を設定します。`LOGSVC_HOST_DATA_DIR` にはHDD上の保存先を指定します。未設定だと起動しません。
-3. 起動します。
+2. Cloudflare Zero Trust でトンネルを作成し、トークンを控えます。
+   - Networks > Tunnels > Create a tunnel(Cloudflared)
+   - Public Hostname は `farm.mopeo.org`、Service は `HTTP` / `nginx:80` にします。
+3. `.env.example` を `.env` にコピーし、次の値を設定します。
+   - 秘密鍵、DBパスワード
+   - `CLOUDFLARE_TUNNEL_TOKEN`、`LOGSVC_HOST_DATA_DIR`。どちらも未設定だと起動しません。
+4. 起動し、最初の管理者を作成します。
 
    ```bash
    docker compose up -d --build
-   docker compose exec web python manage.py createsuperuser
+   docker compose exec web python manage.py create_verified_user you@example.com --superuser
    ```
 
-4. TLSは nginx の手前(Cloudflare Tunnel 等)で終端する前提です。`X-Forwarded-Proto: https` が付かない経路では、HTTPSへのリダイレクトが繰り返されます。
-5. Google Cloud Console の承認済みリダイレクトURIに `https://<ドメイン>/accounts/google/login/callback/` を登録します。
+   - `create_verified_user` はメール確認済みのユーザーを作ります。SMTP未設定の間は、ユーザーの追加もこのコマンドで行います。
+   - 通常の `createsuperuser` で作ったユーザーは、メール未確認のためログインできません。
+5. SMTPを設定したら、`ACCOUNT_SIGNUP_OPEN=1` にしてメールでの新規登録を開放します。
+6. Googleログインを使う場合は、Google Cloud Console の承認済みリダイレクトURIに `https://farm.mopeo.org/accounts/google/login/callback/` を登録します。
 
-### HDDの準備
-
-生成ファイルはすべてHDDに置き、SSDを圧迫しないようにします。
-
-| 置き場 | 内容 |
-|---|---|
-| HDD(`LOGSVC_HOST_DATA_DIR`) | 生成中の一時ファイル(`work/`)、完成したCSV・ZIP・manifest(`files/`) |
-| SSD(Dockerの既定領域) | OS、Dockerイメージ、PostgreSQL、Redis、コンテナログ |
-
-コンテナログは1コンテナあたり最大10MB×3世代に制限しています。
-
-1. HDDを `/etc/fstab` でマウントします。デバイス名ではなくUUIDで指定し、`nofail` を付けます。`nofail` は、HDDが認識されなくてもOSの起動を止めないためです。
-
-   ```bash
-   lsblk -f                         # HDDのパーティションとUUIDを確認する
-   sudo mkdir -p /mnt/hdd
-   # /etc/fstab に追記する例(ext4の場合)
-   # UUID=<HDDのUUID>  /mnt/hdd  ext4  defaults,nofail  0  2
-   sudo mount -a && findmnt /mnt/hdd
-   ```
-
-2. 保存先を作成します。スクリプトはフォーマットやfstabの変更を行いません。
-
-   ```bash
-   sudo deploy/setup_hdd_storage.sh /mnt/hdd/testdatafarm
-   ```
-
-   - 親ディレクトリがSSD(ルートファイルシステム)上にある場合は中止します。
-   - `files/`、`work/`、目印ファイル `.testdatafarm-storage` を作成し、コンテナのユーザー(uid 1000)に権限を与えます。
-
-HDDがマウントに失敗した場合の動作は次のとおりです。
-
-- マウントポイントはSSD上の空ディレクトリになります。目印ファイルが見えなくなるので、アプリは異常を検出します。
-- 新規ジョブの登録を拒否し、実行予定のジョブは書き込みを始めずに失敗扱いにします。
-- 期限切れのファイルは取得不可にしますが、物理削除は行いません。HDDの復旧後に削除します。
-
-### 外部ストレージへの切り替え(将来)
-
-保存先は `LOGSVC_STORAGE_BACKEND` で切り替える作りにしています。生成処理は外部ストレージ利用時もHDDの作業領域で行い、完成したファイルだけを保存先へ送ります。
-
-追加に必要な作業は次のとおりです。
-
-1. [logsvc/storage.py](logsvc/storage.py) の `StorageBackend` と同じメソッドを持つクラスを実装します。
-2. `LOGSVC_STORAGE_BACKEND` にそのクラスのパスを指定します。
-
-ジョブ管理・利用枠・期限削除のコードは変更不要です。[tests/test_storage.py](tests/test_storage.py) で、差し替え用のバックエンドを使って確認しています。
-
-| 候補 | 向き不向き |
-|---|---|
-| AWS S3、Cloudflare R2、Backblaze B2、MinIO など(S3互換) | 向いています。署名付きURLで期限付きのダウンロードを渡せます。ライフサイクルルールで、削除漏れの保険も掛けられます |
-| Google Drive | 大容量ファイルの配布には不向きです。APIの利用制限があるうえ、ユーザーへの受け渡しに共有設定が必要です |
+ホストのポートは公開しません。外部からは Cloudflare Tunnel(cloudflared コンテナ)→ nginx の経路だけで到達します。
 
 ### プロセス構成
 
@@ -121,6 +78,7 @@ HDDがマウントに失敗した場合の動作は次のとおりです。
 | scheduler | `run_maintenance --loop 60`。期限切れ・削除・停滞検出・取りこぼし回収 |
 | db / redis | PostgreSQL / Redis。ポートは外部公開しない |
 | nginx | 静的ファイル、認可後の大容量ファイル転送(X-Accel-Redirect) |
+| cloudflared | Cloudflare Tunnel。外部からの唯一の入口 |
 
 ## 採用した仕様上の判断
 

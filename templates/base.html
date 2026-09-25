@@ -26,7 +26,7 @@
         <form class="inline" method="post" action="{% url 'account_logout' %}">{% csrf_token %}<button class="link" type="submit">ログアウト</button></form>
       {% else %}
         <a href="{% url 'account_login' %}">ログイン</a>
-        <a href="{% url 'account_signup' %}">新規登録</a>
+        {% if signup_open %}<a href="{% url 'account_signup' %}">新規登録</a>{% endif %}
       {% endif %}
     </nav>
   </div>

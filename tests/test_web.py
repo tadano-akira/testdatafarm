@@ -316,3 +316,24 @@ def test_purge_old_history(user):
     GenerationJob.objects.filter(pk=job.pk).update(created_at=timezone.now() - dt.timedelta(days=91))
     services.run_maintenance()
     assert not GenerationJob.objects.filter(pk=job.pk).exists()
+
+
+# ---- 新規登録の停止・確認済みユーザー作成 ----
+
+
+def test_signup_closed(client, settings):
+    settings.ACCOUNT_SIGNUP_OPEN = False
+    resp = client.post(reverse("account_signup"), {"email": "x@example.com", "password1": "Very-secret-pass-1", "password2": "Very-secret-pass-1"})
+    assert not get_user_model().objects.filter(email="x@example.com").exists()
+    assert "新規登録" not in client.get(reverse("account_login")).content.decode().split("<main>")[0]
+
+
+def test_create_verified_user_command(client, monkeypatch):
+    from django.core.management import call_command
+
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": "Very-secret-pass-1")
+    call_command("create_verified_user", "Admin@Example.com", "--superuser")
+    user = get_user_model().objects.get(email="admin@example.com")
+    assert user.is_superuser and EmailAddress.objects.get(user=user).verified
+    assert client.login(username="admin@example.com", password="Very-secret-pass-1")
+    assert client.get(reverse("logsvc:mypage")).status_code == 200

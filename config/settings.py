@@ -125,6 +125,9 @@ if not DEBUG:
     SECURE_HSTS_SECONDS = env_int("DJANGO_HSTS_SECONDS", 3600)
 
 # ---- 認証(django-allauth) ----
+# メールでの新規登録を受け付けるか。SMTP設定前は確認メールが届かないため 0 にする。
+ACCOUNT_SIGNUP_OPEN = env_bool("ACCOUNT_SIGNUP_OPEN", True)
+ACCOUNT_ADAPTER = "config.adapters.AccountAdapter"
 ACCOUNT_LOGIN_METHODS = {"email"}
 ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*", "password2*"]
 ACCOUNT_EMAIL_VERIFICATION = "mandatory"  # 確認リンク通過前は利用不可

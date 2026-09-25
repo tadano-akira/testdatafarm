@@ -1,5 +1,5 @@
 # 個人サーバー 用の構成。Web・生成ワーカー・定期処理・DB・キューをプロセス(コンテナ)ごとに分離する。
-# DB・Redis はポートを公開しない。外部に出すのは nginx の 80 番のみ(TLS はトンネル等で終端する想定)。
+# ホストへのポート公開はしない。外部からは Cloudflare Tunnel(cloudflared)→ nginx:80 の経路だけで到達する。
 #
 # ディスクの使い分け:
 #   HDD (LOGSVC_HOST_DATA_DIR) … 生成中の一時ファイル(/data/work)と完成ファイル(/data/files)
@@ -75,12 +75,20 @@ services:
     restart: unless-stopped
     logging: *logging
     depends_on: [web]
-    ports:
-      - "80:80"
     volumes:
       - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
       - static:/srv/static:ro
       - ${LOGSVC_HOST_DATA_DIR:?LOGSVC_HOST_DATA_DIR (HDD上の保存先) を .env に設定してください}:/data:ro
+
+  # Cloudflare Tunnel。Zero Trust 側の Public Hostname は Service = http://nginx:80 とする。
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    logging: *logging
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?CLOUDFLARE_TUNNEL_TOKEN を .env に設定してください}
+    depends_on: [nginx]
 
 volumes:
   pgdata:
