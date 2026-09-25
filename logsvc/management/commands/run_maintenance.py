@@ -1,6 +1,7 @@
 import time
 
 from django.core.management.base import BaseCommand
+from django.db import close_old_connections, connection
 
 from logsvc import services
 
@@ -13,6 +14,8 @@ class Command(BaseCommand):
 
     def handle(self, *args, loop: int, **options):
         while True:
+            # 常駐ループではリクエスト単位の接続整理が働かないため、毎回ここで行う(DB再起動後の復帰)
+            close_old_connections()
             try:
                 summary = services.run_maintenance()
                 self.stdout.write(str(summary))
@@ -20,6 +23,7 @@ class Command(BaseCommand):
                 if not loop:
                     raise
                 self.stderr.write(f"maintenance failed: {exc!r}")
+                connection.close()
             if not loop:
                 return
             time.sleep(loop)
