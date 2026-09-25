@@ -424,7 +424,7 @@ def delete_expired_files(now=None) -> tuple[int, int]:
             failed += 1
         job.save(update_fields=["file_deletion_status", "reserved_bytes"])
     if newly_failed:
-        mail_admins("[log_count] 期限切れファイルの削除失敗", "\n".join(newly_failed), fail_silently=True)
+        mail_admins(f"[{settings.SERVICE_NAME}] 期限切れファイルの削除失敗", "\n".join(newly_failed), fail_silently=True)
     return deleted, failed
 
 

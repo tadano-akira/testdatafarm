@@ -4,9 +4,9 @@
 Django・DB・キューを使わず、生成コアだけを最大条件で実行し、処理時間・ピークメモリ・出力容量を測定する。
 
 例:
-    python scripts/benchmark.py --out /mnt/hdd/log_count/bench                 # 均等配分、最大24,000,000行
-    python scripts/benchmark.py --out /mnt/hdd/log_count/bench --pattern peak  # 12時台に100%集中
-    python scripts/benchmark.py --out /mnt/hdd/log_count/bench --long-url      # 最大長URL
+    python scripts/benchmark.py --out /mnt/hdd/testdatafarm/bench                 # 均等配分、最大24,000,000行
+    python scripts/benchmark.py --out /mnt/hdd/testdatafarm/bench --pattern peak  # 12時台に100%集中
+    python scripts/benchmark.py --out /mnt/hdd/testdatafarm/bench --long-url      # 最大長URL
 """
 
 from __future__ import annotations

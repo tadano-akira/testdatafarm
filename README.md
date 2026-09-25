@@ -52,7 +52,7 @@ $env:LOGSVC_DEV_EAGER = "1"   # Redis・ワーカーなしで、登録時にそ�
 2. データ領域(HDD)を作成し、コンテナのユーザー(uid 1000)に書き込み権限を与えます。
 
    ```bash
-   sudo mkdir -p /mnt/hdd/log_count && sudo chown 1000:1000 /mnt/hdd/log_count
+   sudo mkdir -p /mnt/hdd/testdatafarm && sudo chown 1000:1000 /mnt/hdd/testdatafarm
    ```
 
 3. 起動します。
