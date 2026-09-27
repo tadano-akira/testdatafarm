@@ -37,6 +37,14 @@
   {% endfor %}
   {% block content %}{% endblock %}
 </main>
+<footer class="site">
+  <nav>
+    <a href="{% url 'terms' %}">利用規約</a>
+    <a href="{% url 'privacy' %}">プライバシーポリシー</a>
+    <a href="{{ contact_form_url }}" target="_blank" rel="noopener noreferrer">お問い合わせ</a>
+  </nav>
+  <p>&copy; {% now "Y" %} {{ operator_name }}</p>
+</footer>
 <script src="{% static 'logsvc/app.js' %}"></script>
 {% block extra_body %}{% endblock %}
 </body>

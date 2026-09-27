@@ -19,5 +19,6 @@
     <div class="actions"><button type="submit" class="primary">ログインリンクを送信</button></div>
   </form>
   <p class="muted">入力したアドレスに、ログイン用のリンクを送ります。パスワードは使いません。</p>
+  <p class="muted consent">ログインすると、<a href="{% url 'terms' %}">利用規約</a>と<a href="{% url 'privacy' %}">プライバシーポリシー</a>に同意したものとみなします。</p>
 </div>
 {% endblock %}

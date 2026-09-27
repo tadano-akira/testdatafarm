@@ -75,6 +75,18 @@ header.site .nav-user { color: var(--muted); font-size: 0.85rem; max-width: 16em
 .button.google { display: block; text-align: center; padding: 10px 14px; font-weight: 600; border-color: #c4ccd6; }
 .button.google::before { content: "G"; display: inline-block; width: 1.4em; margin-right: 8px; font-weight: 700; color: #4285f4; }
 .divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 0.85rem; margin: 18px 0 6px; }
+footer.site { max-width: 1100px; margin: 0 auto; padding: 18px 16px 32px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.85rem; display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: space-between; align-items: center; }
+footer.site nav { display: flex; flex-wrap: wrap; gap: 16px; }
+footer.site p { margin: 0; }
+.consent { border-top: 1px solid var(--border); padding-top: 10px; }
+.legal { max-width: 760px; margin: 0 auto; line-height: 1.85; }
+.legal h1 { margin-bottom: 4px; }
+.legal .legal-version { color: var(--muted); font-size: 0.85rem; margin: 0 0 24px; }
+.legal section { margin-bottom: 22px; }
+.legal h2 { font-size: 1.02rem; margin: 0 0 6px; }
+.legal p, .legal ul { margin: 6px 0; }
+.legal ul { padding-left: 1.4em; }
+.legal li { margin-bottom: 4px; }
 .divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
 @media (max-width: 700px) {
   .field { grid-template-columns: 1fr; }

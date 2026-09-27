@@ -240,3 +240,18 @@ def test_create_user_command(client):
     request_link(client, "admin@example.com")
     consume(client, link_token(mail.outbox[0]))
     assert client.get("/admin/").status_code == 200
+
+
+def test_auth_records_are_purged_after_retention(settings):
+    from accounts.maintenance import purge_auth_records
+
+    old = timezone.now() - dt.timedelta(days=91)
+    AuthLog.objects.create(event="logout", email="old@example.com")
+    AuthLog.objects.create(event="logout", email="new@example.com")
+    AuthLog.objects.filter(email="old@example.com").update(created_at=old)
+    MagicLinkToken.issue(email="old@example.com", request_ip=None)
+    MagicLinkToken.issue(email="new@example.com", request_ip=None)
+    MagicLinkToken.objects.filter(email="old@example.com").update(created_at=timezone.now() - dt.timedelta(days=8))
+    assert purge_auth_records() == {"auth_logs": 1, "magic_links": 1}
+    assert list(AuthLog.objects.values_list("email", flat=True)) == ["new@example.com"]
+    assert list(MagicLinkToken.objects.values_list("email", flat=True)) == ["new@example.com"]

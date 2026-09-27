@@ -10,6 +10,13 @@ import dj_database_url
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 SERVICE_NAME = "TestDataFarm"
+# 利用規約・プライバシーポリシー(templates/legal/)。本文を改定したら LEGAL_VERSION_LABEL も更新する。
+LEGAL_OPERATOR_NAME = "モペオ合同会社"
+LEGAL_VERSION_LABEL = "2026年9月27日制定"
+CONTACT_FORM_URL = os.environ.get(
+    "CONTACT_FORM_URL",
+    "https://docs.google.com/forms/d/e/1FAIpQLSeoXiV2DVbKyJY3slivORh2P4bu9rgEXyfjnhfGMllAVTpVkg/viewform?usp=dialog",
+)
 
 
 def env_bool(name: str, default: bool = False) -> bool:
@@ -121,6 +128,7 @@ if not DEBUG:
 # メール内のリンクと OAuth の redirect URI はこの値から組み立てる(リクエストの Host は使わない)。
 PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "http://127.0.0.1:8000")
 MAGIC_LINK_TTL_MINUTES = env_int("MAGIC_LINK_TTL_MINUTES", 15)
+AUTH_LOG_RETENTION_DAYS = env_int("AUTH_LOG_RETENTION_DAYS", 90)  # プライバシーポリシーに記載した保存期間
 GOOGLE_OAUTH_CLIENT_ID = os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "")
 GOOGLE_OAUTH_CLIENT_SECRET = os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "")
 GOOGLE_OAUTH_REDIRECT_URI = os.environ.get("GOOGLE_OAUTH_REDIRECT_URI") or f"{PUBLIC_BASE_URL.rstrip('/')}/auth/google/callback/"
