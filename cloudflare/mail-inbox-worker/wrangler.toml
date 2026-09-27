@@ -1,0 +1,14 @@
+# TestDataFarm のテスト用メール受信 Worker(仕様書 docs/Test_Mail_Service_Specification.md 第4節)
+# mopeo.org の Email Routing キャッチオールから呼ばれ、tdf- で始まる宛先のメールを R2 に保存する。
+name = "tdf-mail-inbox"
+main = "src/index.js"
+compatibility_date = "2026-09-01"
+workers_dev = false   # HTTP の公開エンドポイントは持たない(メール受信専用)
+
+[vars]
+ADDRESS_PREFIX = "tdf-"
+ADDRESS_DOMAIN = "mopeo.org"
+
+[[r2_buckets]]
+binding = "INBOX"
+bucket_name = "tdf-mail-inbox"
