@@ -79,6 +79,34 @@ services:
     <<: *app
     command: ["python", "manage.py", "run_maintenance", "--loop", "60"]
 
+  # テスト用メールの閲覧(docs/Test_Mail_Service_Specification.md)。ポートは公開せず、
+  # 画面は nginx 経由の farm.mopeo.org/mailpit/ で管理者だけに見せる。DB は HDD に置く。
+  mailpit:
+    image: axllent/mailpit:v1.31.3
+    restart: unless-stopped
+    logging: *logging
+    user: "1000:1000"
+    environment:
+      MP_DATABASE: /data/mailpit.db
+      MP_MAX_MESSAGES: "0"        # 件数による自動削除をしない(既定は500通)
+      MP_WEBROOT: /mailpit/
+      MP_SMTP_BIND_ADDR: 0.0.0.0:1025
+      MP_UI_BIND_ADDR: 0.0.0.0:8025
+      MP_BLOCK_REMOTE_CSS_AND_FONTS: "true"
+      TZ: Asia/Tokyo
+    volumes:
+      - ${LOGSVC_HOST_DATA_DIR:?LOGSVC_HOST_DATA_DIR (HDD上の保存先) を .env に設定してください}/mail/mailpit:/data
+
+  # R2(Cloudflare)に保存された受信メールを、HDD と Mailpit へ取り込む(10秒間隔)
+  mail-ingest:
+    <<: *app
+    command: ["python", "manage.py", "ingest_mail", "--loop", "10"]
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
   nginx:
     image: nginx:1.27-alpine
     restart: unless-stopped

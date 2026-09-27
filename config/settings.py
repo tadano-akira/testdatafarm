@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     "django.contrib.humanize",
     "accounts",
     "logsvc",
+    "mailinbox",
 ]
 
 MIDDLEWARE = [
@@ -135,6 +136,18 @@ GOOGLE_OAUTH_REDIRECT_URI = os.environ.get("GOOGLE_OAUTH_REDIRECT_URI") or f"{PU
 # メール送信サービスの1日あたり上限(Brevo 無料枠は300通/日)。警告値を超えたらログに警告を出す。
 EMAIL_DAILY_LIMIT = env_int("EMAIL_DAILY_LIMIT", 300)
 EMAIL_DAILY_WARN = env_int("EMAIL_DAILY_WARN", 250)
+
+# ---- テスト用メール受信(docs/Test_Mail_Service_Specification.md) ----
+# R2 のキーは tdf-mail-inbox バケット限定のもの(Object Read & Write)を使う。未設定なら取り込みは待機する。
+R2_ENDPOINT_URL = os.environ.get("R2_ENDPOINT_URL", "")
+R2_ACCESS_KEY_ID = os.environ.get("R2_ACCESS_KEY_ID", "")
+R2_SECRET_ACCESS_KEY = os.environ.get("R2_SECRET_ACCESS_KEY", "")
+R2_BUCKET = os.environ.get("R2_BUCKET", "tdf-mail-inbox")
+MAIL_DATA_DIR = Path(os.environ.get("MAIL_DATA_DIR", BASE_DIR / "data" / "mail"))  # 元メール(HDD)
+MAILPIT_SMTP_HOST = os.environ.get("MAILPIT_SMTP_HOST", "mailpit")
+MAILPIT_SMTP_PORT = env_int("MAILPIT_SMTP_PORT", 1025)
+MAIL_INGEST_BATCH = env_int("MAIL_INGEST_BATCH", 200)  # 1回の取り込みで処理する最大件数
+MAIL_INGEST_MAX_ATTEMPTS = env_int("MAIL_INGEST_MAX_ATTEMPTS", 8)
 
 # ---- メール ----
 if os.environ.get("EMAIL_HOST"):

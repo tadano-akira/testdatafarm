@@ -4,7 +4,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     DJANGO_SETTINGS_MODULE=config.settings \
     LOGSVC_DATA_DIR=/data/files \
-    LOGSVC_WORK_DIR=/data/work     LOGSVC_STORAGE_MARKER_PATH=/data/.testdatafarm-storage \
+    LOGSVC_WORK_DIR=/data/work     LOGSVC_STORAGE_MARKER_PATH=/data/.testdatafarm-storage     MAIL_DATA_DIR=/data/mail \
     DJANGO_STATIC_ROOT=/app/staticfiles
 
 WORKDIR /app

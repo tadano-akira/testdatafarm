@@ -6,3 +6,4 @@ psycopg[binary]==3.3.6
 dj-database-url==3.1.2
 numpy==2.2.6
 gunicorn==26.2.0
+boto3==1.43.103  # R2(S3互換API)から受信メールを読み出す

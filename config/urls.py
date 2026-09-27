@@ -12,6 +12,7 @@ admin.site.login = admin_login  # 管理画面もメールリンク / Google で
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("auth/", include("accounts.urls")),
+    path("mail/", include("mailinbox.urls")),
     path("terms", TemplateView.as_view(template_name="legal/terms.html"), name="terms"),
     path("privacy", TemplateView.as_view(template_name="legal/privacy.html"), name="privacy"),
     path("", include("logsvc.urls")),
