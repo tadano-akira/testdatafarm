@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block head_title %}テストユーザー生成{% endblock %}
+{% block content %}
+<h1>テストユーザー生成</h1>
+<p class="muted">架空の氏名・住所・電話番号などをCSVで作ります。住所は実在の郵便番号・町域に架空の番地・建物名を組み合わせます。
+  偶然に実在の人物・住所と一致する場合があるため、テスト以外の用途に使わないでください。</p>
+
+<form method="get" novalidate>
+  {% if form.non_field_errors %}<div class="notice error">{{ form.non_field_errors }}</div>{% endif %}
+  <section class="panel">
+    <h2>条件</h2>
+    {% for field in form %}{% if field.name != "fields" %}
+      <div class="field">
+        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+        <div>{{ field }}{% if field.help_text %}<div class="help">{{ field.help_text }}</div>{% endif %}{{ field.errors }}</div>
+      </div>
+    {% endif %}{% endfor %}
+  </section>
+  <section class="panel">
+    <h2>{{ form.fields.label }}</h2>
+    {{ form.fields.errors }}
+    <div class="checkbox-grid">{% for choice in form.fields %}<label>{{ choice.tag }} {{ choice.choice_label }}</label>{% endfor %}</div>
+  </section>
+  <div class="actions"><button type="submit" class="primary">この条件で表示</button></div>
+</form>
+
+{% if rows %}
+<section class="panel" id="result">
+  <h2>先頭{{ rows|length }}件(全{{ spec.count|intcomma }}件)</h2>
+  <p class="muted">乱数シード {{ spec.seed }} / 年齢の基準日 {{ spec.reference_date|date:"Y-m-d" }} / 住所データ:{{ postal_meta.source }}({{ postal_meta.source_file_date }}版)</p>
+  <div class="actions"><a class="button primary" href="{% url 'testusers:download' %}?{{ download_query }}">CSVをダウンロード({{ spec.count|intcomma }}件)</a></div>
+  <div class="table-wrap"><table>
+    <thead><tr>{% for h in headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for row in rows %}<tr>{% for v in row %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="muted">このページのURLを保存しておけば、同じデータをいつでも作り直せます。</p>
+</section>
+{% endif %}
+{% endblock %}

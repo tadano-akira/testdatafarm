@@ -50,6 +50,7 @@ INSTALLED_APPS = [
     "logsvc",
     "mailinbox",
     "sampletarget",
+    "testusers",
 ]
 
 MIDDLEWARE = [

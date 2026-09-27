@@ -91,6 +91,8 @@ footer.site p { margin: 0; }
 .legal p, .legal ul { margin: 6px 0; }
 .legal ul { padding-left: 1.4em; }
 .legal li { margin-bottom: 4px; }
+.checkbox-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(11em, 1fr)); gap: 6px 12px; }
+.checkbox-grid label { font-weight: normal; }
 .divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
 @media (max-width: 700px) {
   .field { grid-template-columns: 1fr; }
