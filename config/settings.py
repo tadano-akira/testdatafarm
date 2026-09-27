@@ -146,6 +146,10 @@ R2_BUCKET = os.environ.get("R2_BUCKET", "tdf-mail-inbox")
 MAIL_DATA_DIR = Path(os.environ.get("MAIL_DATA_DIR", BASE_DIR / "data" / "mail"))  # 元メール(HDD)
 MAILPIT_SMTP_HOST = os.environ.get("MAILPIT_SMTP_HOST", "mailpit")
 MAILPIT_SMTP_PORT = env_int("MAILPIT_SMTP_PORT", 1025)
+MAILPIT_API_URL = os.environ.get("MAILPIT_API_URL", "http://mailpit:8025/mailpit")
+# テスト用アドレスの形式: <接頭辞><実行ID>-<連番>@<ドメイン>。Worker の ADDRESS_PREFIX / ADDRESS_DOMAIN と一致させる。
+MAIL_ADDRESS_PREFIX = os.environ.get("MAIL_ADDRESS_PREFIX", "tdf-")
+MAIL_ADDRESS_DOMAIN = os.environ.get("MAIL_ADDRESS_DOMAIN", "mopeo.org")
 MAIL_INGEST_BATCH = env_int("MAIL_INGEST_BATCH", 200)  # 1回の取り込みで処理する最大件数
 MAIL_INGEST_MAX_ATTEMPTS = env_int("MAIL_INGEST_MAX_ATTEMPTS", 8)
 

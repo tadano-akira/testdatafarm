@@ -6,8 +6,11 @@ Mailpit は SMTP の DATA 応答で、登録したメールの ID を返す("250
 
 from __future__ import annotations
 
+import json
 import re
 import smtplib
+import urllib.error
+import urllib.request
 
 from django.conf import settings
 
@@ -52,3 +55,29 @@ def inject(raw: bytes, *, envelope_from: str, envelope_to: str, receipt_id: str,
     if not match:
         raise MailpitError(f"Mailpit ID not found in response: {resp!r}")
     return match.group(1).decode()
+
+
+def delete_messages(ids: list[str]) -> None:
+    """Mailpit からメールを削除する(API: DELETE /api/v1/messages)。"""
+    for start in range(0, len(ids), 500):
+        body = json.dumps({"IDs": ids[start : start + 500]}).encode()
+        req = urllib.request.Request(
+            f"{settings.MAILPIT_API_URL.rstrip('/')}/api/v1/messages",
+            data=body,
+            method="DELETE",
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310 (内部ネットワークのみ)
+                resp.read()
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise MailpitError(f"Mailpit API error: {exc}") from exc
+
+
+def search_url(run_id: str) -> str:
+    """画面から、実行IDのタグで絞り込んだ Mailpit の一覧を開く URL。"""
+    return f"/mailpit/search?q=tag%3A{run_id}"
+
+
+def view_url(mailpit_id: str) -> str:
+    return f"/mailpit/view/{mailpit_id}"

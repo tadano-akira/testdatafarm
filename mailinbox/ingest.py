@@ -29,7 +29,7 @@ from django.utils.dateparse import parse_datetime
 
 from logsvc import storage as logsvc_storage
 
-from . import mailpit
+from . import mailpit, runs
 from .models import InboundMail, InboundMailStatus
 from .r2 import InboxStore
 
@@ -108,10 +108,21 @@ def _register(store: InboxStore, key: str) -> InboundMail:
         return InboundMail.objects.get(r2_key=key)
 
 
+def _link(mail: InboundMail) -> None:
+    """宛先のアカウントに関連付ける。関連付けの失敗で取り込みは止めない。"""
+    try:
+        runs.link_mail(mail)
+    except Exception:
+        logger.exception("link to test account failed receipt=%s", mail.receipt_id)
+
+
 def _import(mail: InboundMail, store: InboxStore, result: IngestResult) -> None:
     raw = raw_path_for(mail.raw_path).read_bytes()
+    tags = [mail.account.run.run_id] if mail.account_id else []
     try:
-        mailpit_id = mailpit.inject(raw, envelope_from=mail.envelope_from, envelope_to=mail.envelope_to, receipt_id=mail.receipt_id)
+        mailpit_id = mailpit.inject(
+            raw, envelope_from=mail.envelope_from, envelope_to=mail.envelope_to, receipt_id=mail.receipt_id, tags=tags
+        )
     except mailpit.MailpitError as exc:
         mail.attempts += 1
         mail.status = InboundMailStatus.FAILED
@@ -157,6 +168,8 @@ def ingest_once(store: InboxStore, *, limit: int | None = None) -> IngestResult:
                 result.errors.append(f"{pending.key}: {exc}")
                 logger.exception("register failed key=%s", pending.key)
                 continue
+            _link(mail)
+            mail = InboundMail.objects.select_related("account__run").get(pk=mail.pk)
         if mail.status == InboundMailStatus.IMPORTED:
             # 取り込み後の R2 削除だけが失敗していた
             _delete_from_r2(mail, store, result)

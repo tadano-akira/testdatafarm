@@ -1,0 +1,238 @@
+"""メールテストの実行台帳(仕様書第5節・第6節)。
+
+- 実行の作成時にアドレスを一括生成する: tdf-<実行ID>-<連番6桁>@<ドメイン>
+- 受信メールは宛先でアカウントに関連付け、状態を進める。後から届いたメールで状態を巻き戻さない。
+- 「受信のみ」モードでは、開始時に全アカウントを「メール待ち」にする(登録は手作業・別ツール)。
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import logging
+import re
+import string
+from datetime import timedelta
+from typing import Iterable, Iterator
+
+from django.conf import settings
+from django.db import transaction
+from django.db.models import Count
+from django.utils import timezone
+
+from . import mailpit
+from .models import AccountStatus, InboundMail, RunMode, RunStatus, TestAccount, TestRun
+
+logger = logging.getLogger("mailinbox")
+
+MAX_ACCOUNTS = 10_000
+RUN_ID_RE = re.compile(r"^[a-z0-9]{1,24}$")
+
+# メール受信で「メール受信済み」へ進めてよい状態。これより先の状態は巻き戻さない。
+RECEIVABLE_STATUSES = (AccountStatus.PENDING, AccountStatus.REGISTERING, AccountStatus.AWAITING_MAIL, AccountStatus.RETRY_WAIT)
+
+
+class RunError(Exception):
+    pass
+
+
+def make_address(run_id: str, seq: int, domain: str | None = None) -> str:
+    return f"{settings.MAIL_ADDRESS_PREFIX}{run_id}-{seq:06d}@{domain or settings.MAIL_ADDRESS_DOMAIN}"
+
+
+def next_run_id(now=None) -> str:
+    """run20260927a, run20260927b, ... z, aa, ab ... の順に採番する。"""
+    base = f"run{(now or timezone.localtime()):%Y%m%d}"
+    used = set(TestRun.objects.filter(run_id__startswith=base).values_list("run_id", flat=True))
+    letters = string.ascii_lowercase
+    candidates = list(letters) + [a + b for a in letters for b in letters]
+    for suffix in candidates:
+        if base + suffix not in used:
+            return base + suffix
+    raise RunError("本日の実行IDの上限に達しました。")
+
+
+@transaction.atomic
+def create_run(*, count: int, user=None, memo: str = "", mail_timeout_minutes: int = 60, run_id: str | None = None) -> TestRun:
+    if not 1 <= count <= MAX_ACCOUNTS:
+        raise RunError(f"件数は1〜{MAX_ACCOUNTS:,}で指定してください。")
+    run_id = run_id or next_run_id()
+    if not RUN_ID_RE.match(run_id):
+        raise RunError("実行IDは英小文字と数字の24文字以内にしてください。")
+    domain = settings.MAIL_ADDRESS_DOMAIN
+    run = TestRun.objects.create(
+        run_id=run_id,
+        memo=memo[:200],
+        mode=RunMode.RECEIVE_ONLY,
+        account_count=count,
+        address_domain=domain,
+        mail_timeout_minutes=mail_timeout_minutes,
+        created_by=user,
+    )
+    TestAccount.objects.bulk_create(
+        [TestAccount(run=run, seq=i, email=make_address(run_id, i, domain)) for i in range(1, count + 1)],
+        batch_size=1000,
+    )
+    return run
+
+
+# ---------------------------------------------------------------------------
+# 実行の操作
+# ---------------------------------------------------------------------------
+
+
+@transaction.atomic
+def start_run(run: TestRun) -> None:
+    run = TestRun.objects.select_for_update().get(pk=run.pk)
+    if run.status != RunStatus.DRAFT:
+        raise RunError("準備中の実行だけを開始できます。")
+    now = timezone.now()
+    if run.mode == RunMode.RECEIVE_ONLY:
+        # 登録は手作業・別ツールで行う前提。開始時点で全件を「メール待ち」にする。
+        run.accounts.filter(status=AccountStatus.PENDING).update(status=AccountStatus.AWAITING_MAIL, registered_at=now)
+    run.status, run.started_at = RunStatus.RUNNING, now
+    run.save(update_fields=["status", "started_at"])
+
+
+def _set_status(run: TestRun, allowed: tuple[str, ...], new: str, message: str, **fields) -> None:
+    updated = TestRun.objects.filter(pk=run.pk, status__in=allowed).update(status=new, **fields)
+    if not updated:
+        raise RunError(message)
+
+
+def pause_run(run: TestRun) -> None:
+    _set_status(run, (RunStatus.RUNNING,), RunStatus.PAUSED, "実行中の実行だけを停止できます。", paused_at=timezone.now())
+
+
+def resume_run(run: TestRun) -> None:
+    _set_status(run, (RunStatus.PAUSED,), RunStatus.RUNNING, "停止中の実行だけを再開できます。", paused_at=None)
+
+
+def finish_run(run: TestRun) -> None:
+    _set_status(
+        run, (RunStatus.RUNNING, RunStatus.PAUSED), RunStatus.FINISHED, "実行中・停止中の実行だけを終了できます。", finished_at=timezone.now()
+    )
+
+
+def delete_run(run: TestRun) -> dict:
+    """実行とアカウント、関連する受信メール(HDD・Mailpit)を削除する(仕様書第8節「清掃」)。"""
+    from .ingest import raw_path_for
+
+    run = TestRun.objects.get(pk=run.pk)  # 呼び出し元の古い状態で判定しない
+    if run.status == RunStatus.RUNNING:
+        raise RunError("実行中の実行は削除できません。停止または終了してから削除してください。")
+    mails = list(InboundMail.objects.filter(account__run=run))
+    mailpit_ids = [m.mailpit_id for m in mails if m.mailpit_id]
+    mailpit_deleted = 0
+    if mailpit_ids:
+        mailpit.delete_messages(mailpit_ids)  # 失敗したら例外。台帳を消す前に止める
+        mailpit_deleted = len(mailpit_ids)
+    files_deleted = 0
+    for m in mails:
+        try:
+            raw_path_for(m.raw_path).unlink()
+            files_deleted += 1
+        except FileNotFoundError:
+            pass
+    with transaction.atomic():
+        InboundMail.objects.filter(pk__in=[m.pk for m in mails]).delete()
+        run.delete()
+    return {"mails": len(mails), "files": files_deleted, "mailpit": mailpit_deleted}
+
+
+# ---------------------------------------------------------------------------
+# 受信メールとの関連付け・期限切れ
+# ---------------------------------------------------------------------------
+
+
+def link_mail(mail: InboundMail) -> TestAccount | None:
+    """受信メールを宛先のアカウントに関連付け、必要なら「メール受信済み」へ進める。"""
+    account = TestAccount.objects.select_related("run").filter(email=mail.envelope_to).first()
+    if account is None:
+        return None
+    InboundMail.objects.filter(pk=mail.pk).update(account=account)
+    mail.account = account
+    TestAccount.objects.filter(pk=account.pk, mail_received_at__isnull=True).update(mail_received_at=mail.received_at)
+    # 状態は条件付きで更新し、認証完了などの先の状態を巻き戻さない
+    TestAccount.objects.filter(pk=account.pk, status__in=RECEIVABLE_STATUSES).update(status=AccountStatus.MAIL_RECEIVED)
+    # 期限切れで「要確認」にした後に届いた場合は、受信済みに戻す
+    TestAccount.objects.filter(pk=account.pk, status=AccountStatus.NEEDS_REVIEW, last_error=TIMEOUT_ERROR).update(
+        status=AccountStatus.MAIL_RECEIVED, last_error=""
+    )
+    return account
+
+
+TIMEOUT_ERROR = "メール未着(期限切れ)"
+
+
+def mark_timeouts(now=None) -> int:
+    """実行中の実行で、期限内にメールが届かないアカウントを「要確認」にする。"""
+    now = now or timezone.now()
+    total = 0
+    for run in TestRun.objects.filter(status=RunStatus.RUNNING):
+        cutoff = now - timedelta(minutes=run.mail_timeout_minutes)
+        total += run.accounts.filter(status=AccountStatus.AWAITING_MAIL, registered_at__lt=cutoff).update(
+            status=AccountStatus.NEEDS_REVIEW, last_error=TIMEOUT_ERROR
+        )
+    return total
+
+
+# ---------------------------------------------------------------------------
+# 集計・出力
+# ---------------------------------------------------------------------------
+
+
+def status_summary(run: TestRun) -> list[dict]:
+    counts = dict(run.accounts.values_list("status").annotate(n=Count("id")))
+    return [{"status": value, "label": label, "count": counts.get(value, 0)} for value, label in AccountStatus.choices]
+
+
+def _elapsed(start, end) -> str:
+    if not start or not end:
+        return ""
+    return f"{(end - start).total_seconds():.0f}"
+
+
+def _fmt(value) -> str:
+    return timezone.localtime(value).strftime("%Y-%m-%d %H:%M:%S") if value else ""
+
+
+CSV_HEADER = ["seq", "email", "status", "registered_at", "mail_received_at", "verified_at", "seconds_to_mail", "seconds_to_verify", "mails", "attempts", "last_error"]
+
+
+def iter_csv(run: TestRun) -> Iterator[str]:
+    """実行結果のCSV(仕様書第6節)。認証URL・トークンは含めない。"""
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+
+    def flush() -> str:
+        value = buf.getvalue()
+        buf.seek(0)
+        buf.truncate()
+        return value
+
+    writer.writerow(CSV_HEADER)
+    yield flush()
+    accounts = run.accounts.annotate(mail_count=Count("mails")).order_by("seq")
+    for a in accounts.iterator(chunk_size=1000):
+        writer.writerow(
+            [
+                a.seq,
+                a.email,
+                a.get_status_display(),
+                _fmt(a.registered_at),
+                _fmt(a.mail_received_at),
+                _fmt(a.verified_at),
+                _elapsed(a.registered_at, a.mail_received_at),
+                _elapsed(a.registered_at, a.verified_at),
+                a.mail_count,
+                a.attempts,
+                a.last_error,
+            ]
+        )
+        yield flush()
+
+
+def iter_addresses(run: TestRun) -> Iterable[str]:
+    for email in run.accounts.order_by("seq").values_list("email", flat=True).iterator(chunk_size=2000):
+        yield email + "\n"

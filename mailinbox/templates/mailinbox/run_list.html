@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block head_title %}メールテスト{% endblock %}
+{% block content %}
+<h1>メールテスト</h1>
+<p class="muted">テスト用アドレス(<code>tdf-…@mopeo.org</code>)を一括で発行し、届いたメールをアドレスごとに追跡します。受信したメールの本文は<a href="/mailpit/">受信メール(Mailpit)</a>で確認できます。</p>
+{% if failed %}<div class="notice warn">Mailpitへの取り込みに失敗しているメールが{{ failed }}件あります。<a href="{% url 'admin:mailinbox_inboundmail_changelist' %}?status__exact=failed">管理画面</a>で確認してください。</div>{% endif %}
+<div class="actions"><a class="button primary" href="{% url 'mailinbox:run_new' %}">新しい実行を作成</a></div>
+
+<h2>実行一覧</h2>
+{% if runs %}
+<div class="table-wrap"><table>
+  <thead><tr><th>実行ID</th><th>作成日時</th><th class="num">件数</th><th>状態</th><th>メモ</th></tr></thead>
+  <tbody>
+  {% for run in runs %}
+    <tr>
+      <td><a href="{% url 'mailinbox:run_detail' run.run_id %}">{{ run.run_id }}</a></td>
+      <td>{{ run.created_at|date:"Y-m-d H:i" }}</td>
+      <td class="num">{{ run.account_count|intcomma }}</td>
+      <td><span class="badge {{ run.status }}">{{ run.get_status_display }}</span></td>
+      <td>{{ run.memo }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}
+<div class="panel">まだ実行はありません。</div>
+{% endif %}
+<p class="muted">どの実行にも属さないアドレス宛ての受信メール:{{ unlinked }}件</p>
+{% endblock %}

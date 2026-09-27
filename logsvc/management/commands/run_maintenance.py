@@ -5,6 +5,7 @@ from django.db import close_old_connections, connection
 
 from accounts.maintenance import purge_auth_records
 from logsvc import services
+from mailinbox.runs import mark_timeouts
 
 
 class Command(BaseCommand):
@@ -20,6 +21,7 @@ class Command(BaseCommand):
             try:
                 summary = services.run_maintenance()
                 summary["auth_purged"] = purge_auth_records()
+                summary["mail_timeouts"] = mark_timeouts()
                 self.stdout.write(str(summary))
             except Exception as exc:  # 常駐時は1回の失敗で止めない
                 if not loop:

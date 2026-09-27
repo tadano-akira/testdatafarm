@@ -60,6 +60,10 @@ button.link { border: none; background: none; color: var(--accent); padding: 0; 
 .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 0.8rem; border: 1px solid var(--border); background: #f0f2f5; }
 .badge.completed { background: #dafbe1; border-color: var(--ok); }
 .badge.failed { background: var(--err-bg); border-color: var(--err); }
+.badge.draft, .badge.paused { background: #fff8c5; border-color: var(--warn-border); }
+.badge.finished { background: #dafbe1; border-color: var(--ok); }
+a.stat { text-decoration: none; color: inherit; }
+a.stat:hover { border-color: var(--accent); }
 .badge.running, .badge.packaging, .badge.queued { background: #ddf4ff; border-color: var(--accent); }
 .progress { height: 10px; background: #eaeef2; border-radius: 5px; overflow: hidden; margin: 6px 0; }
 .progress > div { height: 100%; background: var(--accent); transition: width .5s; }

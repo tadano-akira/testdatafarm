@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block head_title %}メールテストの実行を作成{% endblock %}
+{% block content %}
+<h1>実行を作成</h1>
+<form method="post" class="panel">
+  {% csrf_token %}
+  {% if form.non_field_errors %}<div class="notice error">{{ form.non_field_errors }}</div>{% endif %}
+  {% for field in form %}
+    <div class="field">
+      <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+      <div>{{ field }}{% if field.help_text %}<div class="help">{{ field.help_text }}</div>{% endif %}{{ field.errors }}</div>
+    </div>
+  {% endfor %}
+  <div class="field">
+    <label>動作モード</label>
+    <div>受信のみ<div class="help">対象サービスへの登録は、手作業または別のツールで行います。開始すると全アドレスが「メール待ち」になり、届いたメールを追跡します。自動登録・認証は今後追加します。</div></div>
+  </div>
+  <div class="field">
+    <label>アドレスの例</label>
+    <div><code>{{ example }}</code><div class="help">連番は000001から件数分です。</div></div>
+  </div>
+  <div class="actions"><button type="submit" class="primary">作成</button></div>
+</form>
+{% endblock %}
