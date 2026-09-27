@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex, nofollow">
+  <title>サンプル会員登録</title>
+</head>
+<body>
+  <h1>サンプル会員登録</h1>
+  <p>TestDataFarm のコネクター動作確認用のページです。テスト用アドレスだけを受け付けます。</p>
+  <form method="post" action="">
+    {% csrf_token %}
+    <input type="hidden" name="source" value="sample">
+    <label>メールアドレス <input type="email" name="email" value="{{ form.email.value|default:'' }}" required></label>
+    {{ form.email.errors }}
+    <button type="submit">登録する</button>
+  </form>
+</body>
+</html>

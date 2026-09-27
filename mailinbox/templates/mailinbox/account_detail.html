@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block head_title %}{{ account.email }}{% endblock %}
+{% block content %}
+<h1>アカウント {{ account.seq }}</h1>
+<p><a href="{% url 'mailinbox:run_detail' run.run_id %}">実行 {{ run.run_id }} に戻る</a></p>
+<section class="panel">
+  <table>
+    <tr><th>アドレス</th><td><code>{{ account.email }}</code></td></tr>
+    <tr><th>状態</th><td>{{ account.get_status_display }}</td></tr>
+    <tr><th>登録</th><td>{{ account.registered_at|date:"Y-m-d H:i:s"|default:"—" }}(試行 {{ account.attempts }}回)</td></tr>
+    <tr><th>初回メール受信</th><td>{{ account.mail_received_at|date:"Y-m-d H:i:s"|default:"—" }}</td></tr>
+    <tr><th>認証完了</th><td>{{ account.verified_at|date:"Y-m-d H:i:s"|default:"—" }}(試行 {{ account.verify_attempts }}回)</td></tr>
+    {% if account.next_attempt_at %}<tr><th>次回の試行</th><td>{{ account.next_attempt_at|date:"Y-m-d H:i:s" }}</td></tr>{% endif %}
+    {% if account.last_error %}<tr><th>最終エラー</th><td>{{ account.last_error }}</td></tr>{% endif %}
+  </table>
+</section>
+
+<h2>処理記録</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>日時</th><th>処理</th><th>結果</th><th class="num">HTTP</th><th>内容</th></tr></thead>
+  <tbody>
+  {% for e in events %}
+    <tr><td>{{ e.created_at|date:"m-d H:i:s" }}</td><td>{{ e.get_kind_display }}</td>
+      <td>{% if e.ok %}成功{% elif e.ok is None %}不明{% else %}失敗{% endif %}</td>
+      <td class="num">{{ e.http_status|default:"—" }}</td><td>{{ e.detail }}</td></tr>
+  {% empty %}
+    <tr><td colspan="5">記録はありません。</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+<p class="muted">URLの全文やトークンは記録しません。</p>
+
+<h2>受信メール</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>受信日時</th><th>送信元</th><th>件名</th><th>表示</th></tr></thead>
+  <tbody>
+  {% for m in mails %}
+    <tr><td>{{ m.received_at|date:"m-d H:i:s" }}</td><td>{{ m.header_from|default:m.envelope_from }}</td><td>{{ m.subject }}</td>
+      <td>{% if m.mailpit_id %}<a href="/mailpit/view/{{ m.mailpit_id }}" target="_blank" rel="noopener">Mailpit</a>{% else %}—{% endif %}</td></tr>
+  {% empty %}
+    <tr><td colspan="4">まだ届いていません。</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endblock %}

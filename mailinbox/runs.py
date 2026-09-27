@@ -20,8 +20,9 @@ from django.db import transaction
 from django.db.models import Count
 from django.utils import timezone
 
-from . import mailpit
-from .models import AccountStatus, InboundMail, RunMode, RunStatus, TestAccount, TestRun
+from . import connectors, mailpit
+from .models import AccountStatus, AllowedTargetDomain, InboundMail, RunMode, RunStatus, TestAccount, TestRun
+from .net import allowed_domains_from, host_allowed
 
 logger = logging.getLogger("mailinbox")
 
@@ -52,10 +53,39 @@ def next_run_id(now=None) -> str:
     raise RunError("本日の実行IDの上限に達しました。")
 
 
+def check_connector_targets(connector_key: str, config: dict) -> None:
+    """コネクターがアクセスする URL が、すべて許可ドメインに含まれることを確認する。"""
+    from urllib.parse import urlsplit
+
+    allowed = allowed_domains_from(AllowedTargetDomain.objects.all())
+    connector = connectors.get_connector(connector_key, config)
+    for url in connector.target_urls():
+        parts = urlsplit(url)
+        if parts.scheme != "https" and not settings.MAILTEST_ALLOW_HTTP:
+            raise RunError(f"https のURLを指定してください: {url}")
+        if not host_allowed(parts.hostname or "", allowed):
+            raise RunError(f"許可ドメインに登録されていないドメインです: {parts.hostname}(管理画面の「許可ドメイン」で登録してください)")
+
+
 @transaction.atomic
-def create_run(*, count: int, user=None, memo: str = "", mail_timeout_minutes: int = 60, run_id: str | None = None) -> TestRun:
+def create_run(
+    *,
+    count: int,
+    user=None,
+    memo: str = "",
+    mail_timeout_minutes: int = 60,
+    run_id: str | None = None,
+    connector: str = "",
+    connector_config: dict | None = None,
+    register_rate: float = 1.0,
+    register_concurrency: int = 2,
+    verify_concurrency: int = 2,
+    max_attempts: int = 3,
+) -> TestRun:
     if not 1 <= count <= MAX_ACCOUNTS:
         raise RunError(f"件数は1〜{MAX_ACCOUNTS:,}で指定してください。")
+    if connector:
+        check_connector_targets(connector, connector_config or {})
     run_id = run_id or next_run_id()
     if not RUN_ID_RE.match(run_id):
         raise RunError("実行IDは英小文字と数字の24文字以内にしてください。")
@@ -63,10 +93,16 @@ def create_run(*, count: int, user=None, memo: str = "", mail_timeout_minutes: i
     run = TestRun.objects.create(
         run_id=run_id,
         memo=memo[:200],
-        mode=RunMode.RECEIVE_ONLY,
+        mode=RunMode.CONNECTOR if connector else RunMode.RECEIVE_ONLY,
         account_count=count,
         address_domain=domain,
         mail_timeout_minutes=mail_timeout_minutes,
+        connector=connector,
+        connector_config=connector_config or {},
+        register_rate=register_rate,
+        register_concurrency=register_concurrency,
+        verify_concurrency=verify_concurrency,
+        max_attempts=max_attempts,
         created_by=user,
     )
     TestAccount.objects.bulk_create(
@@ -87,6 +123,9 @@ def start_run(run: TestRun) -> None:
     if run.status != RunStatus.DRAFT:
         raise RunError("準備中の実行だけを開始できます。")
     now = timezone.now()
+    if run.mode == RunMode.CONNECTOR:
+        # 作成後に許可ドメインが外された場合に備え、開始時にも確認する。登録は実行エンジンが順に行う。
+        check_connector_targets(run.connector, run.connector_config)
     if run.mode == RunMode.RECEIVE_ONLY:
         # 登録は手作業・別ツールで行う前提。開始時点で全件を「メール待ち」にする。
         run.accounts.filter(status=AccountStatus.PENDING).update(status=AccountStatus.AWAITING_MAIL, registered_at=now)
@@ -152,6 +191,15 @@ def link_mail(mail: InboundMail) -> TestAccount | None:
         return None
     InboundMail.objects.filter(pk=mail.pk).update(account=account)
     mail.account = account
+    run = account.run
+    if run.mode == RunMode.CONNECTOR:
+        # コネクターの実行では、指定した送信元・件名の認証メールだけで状態を進める
+        try:
+            connector = connectors.get_connector(run.connector, run.connector_config)
+        except ValueError:
+            return account
+        if not connector.is_target_mail(envelope_from=mail.envelope_from, header_from=mail.header_from, subject=mail.subject):
+            return account
     TestAccount.objects.filter(pk=account.pk, mail_received_at__isnull=True).update(mail_received_at=mail.received_at)
     # 状態は条件付きで更新し、認証完了などの先の状態を巻き戻さない
     TestAccount.objects.filter(pk=account.pk, status__in=RECEIVABLE_STATUSES).update(status=AccountStatus.MAIL_RECEIVED)
@@ -180,6 +228,10 @@ def mark_timeouts(now=None) -> int:
 # ---------------------------------------------------------------------------
 # 集計・出力
 # ---------------------------------------------------------------------------
+
+
+def run_connector(run: TestRun):
+    return connectors.get_connector(run.connector, run.connector_config) if run.mode == RunMode.CONNECTOR else None
 
 
 def status_summary(run: TestRun) -> list[dict]:

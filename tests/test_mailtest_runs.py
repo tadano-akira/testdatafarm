@@ -213,7 +213,7 @@ def test_run_pages_flow(staff_client):
     resp = staff_client.get(reverse("mailinbox:run_new"))
     assert resp.status_code == 200 and "@mopeo.org" in resp.content.decode()
 
-    resp = staff_client.post(reverse("mailinbox:run_new"), {"count": 250, "mail_timeout_minutes": 60, "memo": "画面から"})
+    resp = staff_client.post(reverse("mailinbox:run_new"), {"count": 250, "mail_timeout_minutes": 60, "memo": "画面から", "mode": "receive_only"})
     run = TestRun.objects.get()
     assert resp.status_code == 302 and resp["Location"] == reverse("mailinbox:run_detail", args=[run.run_id])
 

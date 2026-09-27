@@ -2,23 +2,73 @@
 {% block head_title %}メールテストの実行を作成{% endblock %}
 {% block content %}
 <h1>実行を作成</h1>
-<form method="post" class="panel">
+<form method="post" novalidate>
   {% csrf_token %}
   {% if form.non_field_errors %}<div class="notice error">{{ form.non_field_errors }}</div>{% endif %}
-  {% for field in form %}
+
+  <section class="panel">
+    <h2>基本</h2>
+    {% for field in form %}{% if field.name in "count mail_timeout_minutes memo mode" %}
+      <div class="field">
+        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+        <div>{{ field }}{% if field.help_text %}<div class="help">{{ field.help_text }}</div>{% endif %}{{ field.errors }}</div>
+      </div>
+    {% endif %}{% endfor %}
     <div class="field">
-      <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-      <div>{{ field }}{% if field.help_text %}<div class="help">{{ field.help_text }}</div>{% endif %}{{ field.errors }}</div>
+      <label>アドレスの例</label>
+      <div><code>{{ example }}</code><div class="help">連番は000001から件数分です。</div></div>
     </div>
-  {% endfor %}
-  <div class="field">
-    <label>動作モード</label>
-    <div>受信のみ<div class="help">対象サービスへの登録は、手作業または別のツールで行います。開始すると全アドレスが「メール待ち」になり、届いたメールを追跡します。自動登録・認証は今後追加します。</div></div>
-  </div>
-  <div class="field">
-    <label>アドレスの例</label>
-    <div><code>{{ example }}</code><div class="help">連番は000001から件数分です。</div></div>
-  </div>
+    <p class="muted">受信のみ:対象サービスへの登録は手作業・別のツールで行い、届いたメールを追跡します。<br>
+      コネクター:対象サービスへの登録と、認証メールのURLを開く処理を自動で行います。</p>
+  </section>
+
+  <section class="panel" id="connector-section">
+    <h2>コネクター</h2>
+    <p class="muted">アクセスできるのは、管理画面の「許可ドメイン」に登録したドメインだけです(https のみ)。
+      現在の許可ドメイン:{% for d in allowed_domains %}<code>{{ d }}</code>{% if not forloop.last %}、{% endif %}{% empty %}<strong>未登録</strong>(<a href="{% url 'admin:mailinbox_allowedtargetdomain_add' %}">登録する</a>){% endfor %}</p>
+    <div class="field">
+      <label for="{{ form.connector.id_for_label }}">{{ form.connector.label }}</label>
+      <div>{{ form.connector }}{{ form.connector.errors }}</div>
+    </div>
+    {% for key, cls, cform in connector_forms %}
+      <div class="connector-config" data-connector="{{ key }}">
+        <p class="muted">{{ cls.description }}</p>
+        {% if cform.non_field_errors %}<div class="notice error">{{ cform.non_field_errors }}</div>{% endif %}
+        {% for field in cform %}
+          <div class="field">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            <div>{{ field }}{% if field.help_text %}<div class="help">{{ field.help_text }}</div>{% endif %}{{ field.errors }}</div>
+          </div>
+        {% endfor %}
+      </div>
+    {% endfor %}
+    <h3>速度・再試行</h3>
+    {% for field in connector_fields %}
+      <div class="field">
+        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+        <div>{{ field }}{% if field.help_text %}<div class="help">{{ field.help_text }}</div>{% endif %}{{ field.errors }}</div>
+      </div>
+    {% endfor %}
+  </section>
+
   <div class="actions"><button type="submit" class="primary">作成</button></div>
 </form>
+{% endblock %}
+{% block extra_body %}
+<script>
+(function () {
+  var section = document.getElementById("connector-section");
+  var select = document.getElementById("{{ form.connector.id_for_label }}");
+  function update() {
+    var mode = document.querySelector("input[name=mode]:checked");
+    section.hidden = !mode || mode.value !== "connector";
+    document.querySelectorAll(".connector-config").forEach(function (el) {
+      el.hidden = el.getAttribute("data-connector") !== select.value;
+    });
+  }
+  document.querySelectorAll("input[name=mode]").forEach(function (el) { el.addEventListener("change", update); });
+  select.addEventListener("change", update);
+  update();
+})();
+</script>
 {% endblock %}

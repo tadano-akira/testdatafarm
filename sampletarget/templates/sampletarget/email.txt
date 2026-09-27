@@ -1,0 +1,10 @@
+{% autoescape off %}サンプル会員登録にお申し込みいただきありがとうございます。
+
+以下のURLを開いて、登録を完了してください。
+{{ verify_url }}
+
+サンプル会員登録のトップページ: {{ top_url }}
+プライバシーポリシー: {{ privacy_url }}
+
+このメールは TestDataFarm の動作確認用に送信しています。
+{% endautoescape %}

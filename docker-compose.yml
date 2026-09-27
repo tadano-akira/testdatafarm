@@ -97,6 +97,13 @@ services:
     volumes:
       - ${LOGSVC_HOST_DATA_DIR:?LOGSVC_HOST_DATA_DIR (HDD上の保存先) を .env に設定してください}/mail/mailpit:/data
 
+  # メールテストのコネクター(対象サービスへの登録・認証)を実行する。許可ドメインにだけアクセスする。
+  # 停止時は実行中の登録・認証を終えてから止まる(結果不明のアカウントを増やさないため)。
+  mailtest-runner:
+    <<: *app
+    command: ["python", "manage.py", "run_mailtest"]
+    stop_grace_period: 60s
+
   # R2(Cloudflare)に保存された受信メールを、HDD と Mailpit へ取り込む(10秒間隔)
   mail-ingest:
     <<: *app

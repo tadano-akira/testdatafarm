@@ -7,6 +7,15 @@
   <p>状態:<span class="badge {{ run.status }}">{{ run.get_status_display }}</span>
     モード:{{ run.get_mode_display }} / 件数:{{ run.account_count|intcomma }} / メール待ちの期限:{{ run.mail_timeout_minutes }}分</p>
   {% if run.memo %}<p>メモ:{{ run.memo }}</p>{% endif %}
+  {% if connector %}
+    <details>
+      <summary>コネクターの設定:{{ connector.label }}</summary>
+      <table>
+        {% for label, value in connector.summary %}<tr><th>{{ label }}</th><td>{{ value }}</td></tr>{% endfor %}
+        <tr><th>速度・同時実行</th><td>登録 {{ run.register_rate }}件/秒・同時{{ run.register_concurrency }} / 認証 同時{{ run.verify_concurrency }} / 再試行の上限 {{ run.max_attempts }}回</td></tr>
+      </table>
+    </details>
+  {% endif %}
   <p class="muted">作成 {{ run.created_at|date:"Y-m-d H:i" }}{% if run.started_at %} / 開始 {{ run.started_at|date:"Y-m-d H:i" }}{% endif %}{% if run.finished_at %} / 終了 {{ run.finished_at|date:"Y-m-d H:i" }}{% endif %}</p>
   <div class="actions">
     {% if run.status == RunStatus.DRAFT %}
@@ -22,7 +31,7 @@
     <a class="button" href="{% url 'mailinbox:run_csv' run.run_id %}">結果CSV</a>
     <a class="button" href="{{ mailpit_search_url }}" target="_blank" rel="noopener">この実行の受信メール(Mailpit)</a>
   </div>
-  <p class="muted">停止中も受信メールは保存し続けます。停止中は期限切れの判定だけを止めます。</p>
+  <p class="muted">停止中も受信メールは保存し続けます。停止中は新しい登録・認証を始めず、期限切れの判定も止めます。</p>
 </section>
 
 <h2>状態ごとの件数</h2>
@@ -39,7 +48,7 @@
   <tbody>
   {% for row in rows %}
     <tr>
-      <td class="num">{{ row.account.seq }}</td>
+      <td class="num"><a href="{% url 'mailinbox:account_detail' run.run_id row.account.seq %}">{{ row.account.seq }}</a></td>
       <td><code>{{ row.account.email }}</code></td>
       <td>{{ row.account.get_status_display }}</td>
       <td>{% if row.account.mail_received_at %}{{ row.account.mail_received_at|date:"m-d H:i:s" }}{% else %}—{% endif %}</td>

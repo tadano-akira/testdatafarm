@@ -2,7 +2,7 @@ from django.contrib import admin, messages
 from django.utils.html import format_html
 
 from . import ingest
-from .models import InboundMail
+from .models import AccountEvent, AllowedTargetDomain, InboundMail
 
 
 @admin.register(InboundMail)
@@ -26,3 +26,20 @@ class InboundMailAdmin(admin.ModelAdmin):
     def retry_import(self, request, queryset):
         n = ingest.retry_failed(list(queryset.values_list("receipt_id", flat=True)))
         self.message_user(request, f"{n}件を再試行の対象に戻しました。次回の取り込みで処理します。", messages.SUCCESS)
+
+
+@admin.register(AllowedTargetDomain)
+class AllowedTargetDomainAdmin(admin.ModelAdmin):
+    list_display = ("domain", "include_subdomains", "note", "created_at")
+    search_fields = ("domain",)
+
+
+@admin.register(AccountEvent)
+class AccountEventAdmin(admin.ModelAdmin):
+    list_display = ("created_at", "account", "kind", "ok", "http_status", "detail")
+    list_filter = ("kind", "ok")
+    search_fields = ("account__email",)
+    readonly_fields = [f.name for f in AccountEvent._meta.fields]
+
+    def has_add_permission(self, request):
+        return False

@@ -49,6 +49,7 @@ INSTALLED_APPS = [
     "accounts",
     "logsvc",
     "mailinbox",
+    "sampletarget",
 ]
 
 MIDDLEWARE = [
@@ -150,6 +151,14 @@ MAILPIT_API_URL = os.environ.get("MAILPIT_API_URL", "http://mailpit:8025/mailpit
 # テスト用アドレスの形式: <接頭辞><実行ID>-<連番>@<ドメイン>。Worker の ADDRESS_PREFIX / ADDRESS_DOMAIN と一致させる。
 MAIL_ADDRESS_PREFIX = os.environ.get("MAIL_ADDRESS_PREFIX", "tdf-")
 MAIL_ADDRESS_DOMAIN = os.environ.get("MAIL_ADDRESS_DOMAIN", "mopeo.org")
+# コネクター(対象サービスへの自動登録・認証)
+MAILTEST_USER_AGENT = os.environ.get("MAILTEST_USER_AGENT", "TestDataFarm-MailTest/1.0 (+https://farm.mopeo.org)")
+MAILTEST_HTTP_TIMEOUT = env_int("MAILTEST_HTTP_TIMEOUT", 30)
+MAILTEST_MAX_WORKERS = env_int("MAILTEST_MAX_WORKERS", 16)
+MAILTEST_ALLOW_HTTP = env_bool("MAILTEST_ALLOW_HTTP", False)  # 開発専用。本番は https のみ
+MAILTEST_CHECK_PUBLIC_IP = env_bool("MAILTEST_CHECK_PUBLIC_IP", True)  # 内部アドレスへのアクセスを拒否する
+# サンプル対象サービス(動作確認用)の1日あたりの確認メール送信上限。Brevo の送信枠を他と共用するため小さくする。
+SAMPLE_TARGET_DAILY_LIMIT = env_int("SAMPLE_TARGET_DAILY_LIMIT", 30)
 MAIL_INGEST_BATCH = env_int("MAIL_INGEST_BATCH", 200)  # 1回の取り込みで処理する最大件数
 MAIL_INGEST_MAX_ATTEMPTS = env_int("MAIL_INGEST_MAX_ATTEMPTS", 8)
 

@@ -10,8 +10,8 @@ from django.http import HttpResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
-from . import mailpit, runs
-from .models import AccountStatus, InboundMail, InboundMailStatus, RunStatus, TestRun
+from . import connectors, mailpit, runs
+from .models import AccountStatus, AllowedTargetDomain, InboundMail, InboundMailStatus, RunMode, RunStatus, TestRun
 
 
 def staff_check(request):
@@ -33,6 +33,21 @@ class RunForm(forms.Form):
         help_text="開始からこの時間内にメールが届かないアドレスを「要確認」にします。",
     )
     memo = forms.CharField(label="メモ", max_length=200, required=False, widget=forms.TextInput(attrs={"class": "wide"}))
+    mode = forms.ChoiceField(label="動作モード", choices=RunMode.choices, initial=RunMode.RECEIVE_ONLY, widget=forms.RadioSelect)
+    connector = forms.ChoiceField(label="コネクター", choices=connectors.choices(), required=False)
+    register_rate = forms.FloatField(label="登録速度(件/秒)", min_value=0.01, max_value=20, initial=1.0, required=False)
+    register_concurrency = forms.IntegerField(label="登録の同時実行数", min_value=1, max_value=10, initial=2, required=False)
+    verify_concurrency = forms.IntegerField(label="認証の同時実行数", min_value=1, max_value=10, initial=2, required=False)
+    max_attempts = forms.IntegerField(
+        label="再試行の上限", min_value=1, max_value=10, initial=3, required=False, help_text="429・5xx などの一時的な失敗を再試行する回数の上限。"
+    )
+
+
+CONNECTOR_FIELDS = ("register_rate", "register_concurrency", "verify_concurrency", "max_attempts")
+
+
+def _connector_forms(data=None) -> dict[str, forms.Form]:
+    return {key: cls.config_form_class(data, prefix=key) for key, cls in connectors.REGISTRY.items()}
 
 
 @staff_member_required
@@ -45,17 +60,43 @@ def run_list(request):
 
 @staff_member_required
 def run_new(request):
-    form = RunForm(request.POST or None)
+    data = request.POST or None
+    form = RunForm(data)
+    config_forms = _connector_forms(data)
     if request.method == "POST" and form.is_valid():
-        try:
-            run = runs.create_run(user=request.user, **form.cleaned_data)
-        except runs.RunError as exc:
-            form.add_error(None, str(exc))
-        else:
-            messages.success(request, f"実行 {run.run_id} を作成しました({run.account_count:,}件)。")
-            return redirect("mailinbox:run_detail", run_id=run.run_id)
+        cd = dict(form.cleaned_data)
+        kwargs = {k: cd[k] for k in ("count", "mail_timeout_minutes", "memo")}
+        config_ok = True
+        if cd["mode"] == RunMode.CONNECTOR:
+            config_form = config_forms.get(cd["connector"])
+            if config_form is None:
+                form.add_error("connector", "コネクターを選択してください。")
+                config_ok = False
+            elif not config_form.is_valid():
+                config_ok = False
+            else:
+                kwargs.update(connector=cd["connector"], connector_config=config_form.cleaned_data)
+                kwargs.update({k: cd[k] if cd[k] is not None else RunForm.base_fields[k].initial for k in CONNECTOR_FIELDS})
+        if config_ok:
+            try:
+                run = runs.create_run(user=request.user, **kwargs)
+            except (runs.RunError, ValueError) as exc:
+                form.add_error(None, str(exc))
+            else:
+                messages.success(request, f"実行 {run.run_id} を作成しました({run.account_count:,}件)。")
+                return redirect("mailinbox:run_detail", run_id=run.run_id)
     example = runs.make_address(runs.next_run_id(), 1)
-    return render(request, "mailinbox/run_new.html", {"form": form, "example": example})
+    return render(
+        request,
+        "mailinbox/run_new.html",
+        {
+            "form": form,
+            "example": example,
+            "connector_forms": [(key, connectors.REGISTRY[key], f) for key, f in config_forms.items()],
+            "connector_fields": [form[name] for name in CONNECTOR_FIELDS],
+            "allowed_domains": AllowedTargetDomain.objects.all(),
+        },
+    )
 
 
 @staff_member_required
@@ -81,7 +122,19 @@ def run_detail(request, run_id):
             "status_filter": status_filter,
             "mailpit_search_url": mailpit.search_url(run.run_id),
             "RunStatus": RunStatus,
+            "connector": runs.run_connector(run),
         },
+    )
+
+
+@staff_member_required
+def account_detail(request, run_id, seq):
+    run = get_object_or_404(TestRun, run_id=run_id)
+    account = get_object_or_404(run.accounts, seq=seq)
+    return render(
+        request,
+        "mailinbox/account_detail.html",
+        {"run": run, "account": account, "events": account.events.all(), "mails": account.mails.order_by("received_at")},
     )
 
 
