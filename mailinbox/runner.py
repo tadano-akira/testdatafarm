@@ -135,16 +135,17 @@ class Runner:
         now = timezone.now()
         candidates = run.accounts.filter(
             Q(status=AccountStatus.PENDING) | Q(status=AccountStatus.RETRY_WAIT, next_attempt_at__lte=now)
-        ).order_by("seq").values_list("id", "email", "status")[:free]
+        ).order_by("seq").values_list("id", "email", "status", "profile")[:free]
         candidates = list(candidates)
         n = self._take_tokens(run, len(candidates)) if candidates else 0
-        for account_id, email, status in candidates[:n]:
+        for account_id, email, status, profile in candidates[:n]:
             claimed = TestAccount.objects.filter(id=account_id, status=status).update(
                 status=AccountStatus.REGISTERING, attempts=F("attempts") + 1, next_attempt_at=None
             )
             if not claimed:
                 continue
-            fut = self.pool.submit(run_step, lambda c, e=email: connector.register(e, c), allowed, self.transport_factory)
+            account = {"email": email, "profile": profile or {}}
+            fut = self.pool.submit(run_step, lambda c, a=account: connector.register(a, c), allowed, self.transport_factory)
             self.tasks.append(_Task("register", account_id, run.pk, fut))
 
     # ---- 認証 ----

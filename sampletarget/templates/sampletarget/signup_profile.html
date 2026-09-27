@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex, nofollow">
+  <title>サンプル会員登録(詳細入力)</title>
+</head>
+<body>
+  <h1>サンプル会員登録(詳細入力)</h1>
+  <p>TestDataFarm のコネクター動作確認用のページです。テスト用アドレスだけを受け付けます。</p>
+  {% if form.errors %}<div class="errors">{{ form.errors }}</div>{% endif %}
+  <form method="post" action="">
+    {% csrf_token %}
+    <p><label>メールアドレス <input type="email" name="email" required></label></p>
+    <p>氏名 <input type="text" name="sei" placeholder="姓"> <input type="text" name="mei" placeholder="名"></p>
+    <p>フリガナ <input type="text" name="sei_kana" placeholder="セイ"> <input type="text" name="mei_kana" placeholder="メイ"></p>
+    <p>性別 <label><input type="radio" name="sex" value="1"> 男性</label> <label><input type="radio" name="sex" value="2"> 女性</label></p>
+    <p>生年月日
+      <select name="birth_year"><option value="">年</option>{% for y in years %}<option value="{{ y }}">{{ y }}</option>{% endfor %}</select>
+      <select name="birth_month"><option value="">月</option>{% for m in months %}<option value="{{ m }}">{{ m }}</option>{% endfor %}</select>
+      <select name="birth_day"><option value="">日</option>{% for d in days %}<option value="{{ d }}">{{ d }}</option>{% endfor %}</select>
+    </p>
+    <p>郵便番号 <input type="text" name="zip1" size="3" maxlength="3"> - <input type="text" name="zip2" size="4" maxlength="4"></p>
+    <p>都道府県 <select name="pref"><option value="">選択してください</option>{% for code, name in prefs %}<option value="{{ code }}">{{ name }}</option>{% endfor %}</select></p>
+    <p>住所1 <input type="text" name="address1" placeholder="市区町村・番地"></p>
+    <p>住所2 <input type="text" name="address2" placeholder="建物名・部屋番号"></p>
+    <p>電話番号 <input type="tel" name="tel"></p>
+    <p>パスワード <input type="password" name="password"> 確認 <input type="password" name="password_confirm"></p>
+    <p><label><input type="checkbox" name="agree" value="1"> 利用規約に同意する</label></p>
+    <button type="submit">登録する</button>
+  </form>
+</body>
+</html>

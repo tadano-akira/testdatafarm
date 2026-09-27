@@ -105,7 +105,11 @@ class EmailFormConnector(Connector):
                 data[name] = el.get("value", "on" if kind in ("checkbox", "radio") else "")
         return data
 
-    def register(self, email, client: HttpClient) -> StepResult:
+    def extra_values(self, account: dict, form) -> tuple[dict[str, str], str | None]:
+        """メール以外に入力する値。(値, エラー)を返す。基本コネクターは何も足さない。"""
+        return {}, None
+
+    def register(self, account, client: HttpClient) -> StepResult:
         page = client.get(self.config["signup_url"])
         if page.status >= 400:
             return judge(page, "", "登録画面の取得")
@@ -113,7 +117,11 @@ class EmailFormConnector(Connector):
         if form is None:
             return StepResult(FAILED, page.status, "登録画面にメール欄のあるフォームが見つかりません")
         data = self._form_data(form)
-        data[field_name] = email
+        data[field_name] = account["email"]
+        extra, error = self.extra_values(account, form)
+        if error:
+            return StepResult(FAILED, page.status, error)
+        data.update(extra)
         action = urljoin(page.url, form.get("action") or page.url)
         method = (form.get("method") or "get").lower()
         if method == "post":

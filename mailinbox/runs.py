@@ -11,6 +11,7 @@ import csv
 import io
 import logging
 import re
+import secrets
 import string
 from datetime import timedelta
 from typing import Iterable, Iterator
@@ -84,8 +85,17 @@ def create_run(
 ) -> TestRun:
     if not 1 <= count <= MAX_ACCOUNTS:
         raise RunError(f"件数は1〜{MAX_ACCOUNTS:,}で指定してください。")
+    connector_config = dict(connector_config or {})
+    connector_obj = None
     if connector:
-        check_connector_targets(connector, connector_config or {})
+        check_connector_targets(connector, connector_config)
+        connector_obj = connectors.get_connector(connector, connector_config)
+        if connector_obj.needs_profile:
+            # 同じ登録データを再現できるよう、シードと年齢の基準日を設定に固定する
+            if connector_config.get("seed") is None:
+                connector_config["seed"] = secrets.randbelow(2**32)
+            connector_config.setdefault("reference_date", timezone.localdate().isoformat())
+            connector_obj = connectors.get_connector(connector, connector_config)
     run_id = run_id or next_run_id()
     if not RUN_ID_RE.match(run_id):
         raise RunError("実行IDは英小文字と数字の24文字以内にしてください。")
@@ -98,18 +108,38 @@ def create_run(
         address_domain=domain,
         mail_timeout_minutes=mail_timeout_minutes,
         connector=connector,
-        connector_config=connector_config or {},
+        connector_config=connector_config,
         register_rate=register_rate,
         register_concurrency=register_concurrency,
         verify_concurrency=verify_concurrency,
         max_attempts=max_attempts,
         created_by=user,
     )
+    profiles = _profiles(connector_obj, run_id, domain, count, connector_config)
     TestAccount.objects.bulk_create(
-        [TestAccount(run=run, seq=i, email=make_address(run_id, i, domain)) for i in range(1, count + 1)],
+        [
+            TestAccount(run=run, seq=i, email=make_address(run_id, i, domain), profile=profiles[i - 1] if profiles else {})
+            for i in range(1, count + 1)
+        ],
         batch_size=1000,
     )
     return run
+
+
+def _profiles(connector_obj, run_id: str, domain: str, count: int, config: dict) -> list[dict] | None:
+    """追加入力ありのコネクターのとき、アカウントごとの登録データを作る(メールはテスト用アドレス)。"""
+    import datetime as dt
+
+    from testdata import users
+
+    if connector_obj is None or not connector_obj.needs_profile:
+        return None
+    spec = connector_obj.profile_spec(count, dt.date.fromisoformat(config["reference_date"]))
+    try:
+        spec.validate()
+    except users.SpecError as exc:
+        raise RunError(str(exc)) from exc
+    return list(users.iter_users(spec, email_for=lambda i: make_address(run_id, i, domain)))
 
 
 # ---------------------------------------------------------------------------
@@ -250,6 +280,11 @@ def _fmt(value) -> str:
 
 
 CSV_HEADER = ["seq", "email", "status", "registered_at", "mail_received_at", "verified_at", "seconds_to_mail", "seconds_to_verify", "mails", "attempts", "last_error"]
+# 登録データの列(追加入力ありのコネクター)。パスワードは CSV に出さない(仕様書第6節)
+PROFILE_CSV_FIELDS = [
+    "last_name", "first_name", "last_name_kana", "first_name_kana", "gender", "birth_date",
+    "postal_code", "prefecture", "city", "town", "street", "building", "phone",
+]
 
 
 def iter_csv(run: TestRun) -> Iterator[str]:
@@ -263,10 +298,12 @@ def iter_csv(run: TestRun) -> Iterator[str]:
         buf.truncate()
         return value
 
-    writer.writerow(CSV_HEADER)
+    with_profile = bool(run_connector(run) and run_connector(run).needs_profile)
+    writer.writerow(CSV_HEADER + (PROFILE_CSV_FIELDS if with_profile else []))
     yield flush()
     accounts = run.accounts.annotate(mail_count=Count("mails")).order_by("seq")
     for a in accounts.iterator(chunk_size=1000):
+        profile_cols = [a.profile.get(k, "") for k in PROFILE_CSV_FIELDS] if with_profile else []
         writer.writerow(
             [
                 a.seq,
@@ -281,6 +318,7 @@ def iter_csv(run: TestRun) -> Iterator[str]:
                 a.attempts,
                 a.last_error,
             ]
+            + profile_cols
         )
         yield flush()
 

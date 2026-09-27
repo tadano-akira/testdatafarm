@@ -64,6 +64,55 @@ DEFAULT_FIELDS = (
 )
 
 
+# 都道府県コード(JIS X 0401)の順
+PREFECTURES = (
+    "北海道", "青森県", "岩手県", "宮城県", "秋田県", "山形県", "福島県", "茨城県", "栃木県", "群馬県",
+    "埼玉県", "千葉県", "東京都", "神奈川県", "新潟県", "富山県", "石川県", "福井県", "山梨県", "長野県",
+    "岐阜県", "静岡県", "愛知県", "三重県", "滋賀県", "京都府", "大阪府", "兵庫県", "奈良県", "和歌山県",
+    "鳥取県", "島根県", "岡山県", "広島県", "山口県", "徳島県", "香川県", "愛媛県", "高知県", "福岡県",
+    "佐賀県", "長崎県", "熊本県", "大分県", "宮崎県", "鹿児島県", "沖縄県",
+)
+
+# 登録フォームの分割入力などに合わせた派生項目(キー: 説明)
+FORM_KEYS: dict[str, str] = {
+    **FIELDS,
+    "postal_code_1": "郵便番号(前3桁)",
+    "postal_code_2": "郵便番号(後4桁)",
+    "phone_1": "電話番号(1つ目)",
+    "phone_2": "電話番号(2つ目)",
+    "phone_3": "電話番号(3つ目)",
+    "birth_year": "生年月日(年)",
+    "birth_month": "生年月日(月)",
+    "birth_day": "生年月日(日)",
+    "prefecture_code": "都道府県コード(01〜47)",
+    "address_line1": "住所1(市区町村+町域+番地)",
+    "address_line2": "住所2(建物名)",
+}
+
+
+def form_values(user: dict[str, str]) -> dict[str, str]:
+    """ユーザー1件を、登録フォームへの入力に使うキー(FORM_KEYS)の値へ展開する。"""
+    zipcode = user["postal_code"].replace("-", "")
+    phone_parts = user["phone"].split("-") if "-" in user["phone"] else [user["phone"], "", ""]
+    phone_parts += [""] * (3 - len(phone_parts))
+    birth = dt.date.fromisoformat(user["birth_date"])
+    values = dict(user)
+    values.update(
+        postal_code_1=zipcode[:3],
+        postal_code_2=zipcode[3:],
+        phone_1=phone_parts[0],
+        phone_2=phone_parts[1],
+        phone_3=phone_parts[2],
+        birth_year=str(birth.year),
+        birth_month=str(birth.month),
+        birth_day=str(birth.day),
+        prefecture_code=f"{PREFECTURES.index(user['prefecture']) + 1:02d}",
+        address_line1=f"{user['city']}{user['town']}{user['street']}",
+        address_line2=user["building"],
+    )
+    return values
+
+
 class SpecError(ValueError):
     pass
 

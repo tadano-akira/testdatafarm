@@ -92,6 +92,8 @@ class TestAccount(models.Model):
     seq = models.PositiveIntegerField("連番")
     email = models.CharField("メールアドレス", max_length=320, unique=True)
     target_account_id = models.CharField("対象側ID", max_length=200, blank=True)
+    # 追加入力ありのコネクターで登録に使う架空データ(testdata.users で生成)
+    profile = models.JSONField("登録データ", default=dict, blank=True)
     status = models.CharField(max_length=16, choices=AccountStatus.choices, default=AccountStatus.PENDING)
     registered_at = models.DateTimeField("登録日時", null=True, blank=True)
     mail_received_at = models.DateTimeField("初回メール受信日時", null=True, blank=True)

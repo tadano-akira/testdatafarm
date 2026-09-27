@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from .base import Connector, StepResult
 from .email_form import EmailFormConnector
+from .profile_form import ProfileFormConnector
 
-REGISTRY: dict[str, type[Connector]] = {c.key: c for c in (EmailFormConnector,)}
+REGISTRY: dict[str, type[Connector]] = {c.key: c for c in (EmailFormConnector, ProfileFormConnector)}
 
 
 def choices() -> list[tuple[str, str]]:

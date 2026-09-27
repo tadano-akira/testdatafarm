@@ -103,7 +103,15 @@ class Connector:
         raise NotImplementedError
 
     # ---- 対象サービスへのアクセス(ワーカースレッド) ----
-    def register(self, email: str, client: HttpClient) -> StepResult:
+    #: True なら、実行の作成時にアカウントごとの登録データ(profile)を生成する
+    needs_profile: ClassVar[bool] = False
+
+    def profile_spec(self, count: int, reference_date):
+        """needs_profile のコネクターが、登録データの生成条件(testdata.users.UserSpec)を返す。"""
+        raise NotImplementedError
+
+    def register(self, account: dict, client: HttpClient) -> StepResult:
+        """account = {"email": ..., "profile": {...}}"""
         raise NotImplementedError
 
     def verify(self, url: str, client: HttpClient) -> StepResult:

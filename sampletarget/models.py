@@ -11,6 +11,7 @@ class SampleSignup(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     mail_sent_at = models.DateTimeField(null=True, blank=True)
     verified_at = models.DateTimeField(null=True, blank=True)
+    profile = models.JSONField("登録内容(追加入力あり版)", default=dict, blank=True)
 
     class Meta:
         verbose_name = verbose_name_plural = "サンプル対象サービスの登録"

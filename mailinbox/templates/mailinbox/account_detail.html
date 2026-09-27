@@ -15,6 +15,14 @@
   </table>
 </section>
 
+{% if profile_rows %}
+<h2>登録データ</h2>
+<details class="panel">
+  <summary>表示する(パスワードを含みます)</summary>
+  <table>{% for label, value in profile_rows %}<tr><th>{{ label }}</th><td>{{ value }}</td></tr>{% endfor %}</table>
+</details>
+{% endif %}
+
 <h2>処理記録</h2>
 <div class="table-wrap"><table>
   <thead><tr><th>日時</th><th>処理</th><th>結果</th><th class="num">HTTP</th><th>内容</th></tr></thead>

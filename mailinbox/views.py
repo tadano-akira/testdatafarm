@@ -10,6 +10,8 @@ from django.http import HttpResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
+from testdata import users
+
 from . import connectors, mailpit, runs
 from .models import AccountStatus, AllowedTargetDomain, InboundMail, InboundMailStatus, RunMode, RunStatus, TestRun
 
@@ -134,7 +136,13 @@ def account_detail(request, run_id, seq):
     return render(
         request,
         "mailinbox/account_detail.html",
-        {"run": run, "account": account, "events": account.events.all(), "mails": account.mails.order_by("received_at")},
+        {
+            "run": run,
+            "account": account,
+            "events": account.events.all(),
+            "mails": account.mails.order_by("received_at"),
+            "profile_rows": [(label, account.profile.get(key, "")) for key, label in users.FIELDS.items()] if account.profile else [],
+        },
     )
 
 
