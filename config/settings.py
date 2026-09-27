@@ -39,10 +39,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "django.contrib.humanize",
-    "allauth",
-    "allauth.account",
-    "allauth.socialaccount",
-    "allauth.socialaccount.providers.google",
+    "accounts",
     "logsvc",
 ]
 
@@ -54,7 +51,6 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
-    "allauth.account.middleware.AccountMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -93,10 +89,7 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
-AUTHENTICATION_BACKENDS = [
-    "django.contrib.auth.backends.ModelBackend",
-    "allauth.account.auth_backends.AuthenticationBackend",
-]
+AUTHENTICATION_BACKENDS = ["django.contrib.auth.backends.ModelBackend"]
 
 LANGUAGE_CODE = "ja"
 TIME_ZONE = "Asia/Tokyo"  # 画面表示・ログ日時はJST固定。DBの管理用日時はUTCで保持する(USE_TZ)。
@@ -108,9 +101,9 @@ STATIC_ROOT = Path(os.environ.get("DJANGO_STATIC_ROOT", BASE_DIR / "staticfiles"
 STATICFILES_DIRS = [BASE_DIR / "static"]  # サービス共通の静的ファイル(ロゴ等)
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-LOGIN_URL = "account_login"
+LOGIN_URL = "accounts:login"
 LOGIN_REDIRECT_URL = "logsvc:mypage"
-LOGOUT_REDIRECT_URL = "account_login"
+LOGOUT_REDIRECT_URL = "accounts:login"
 
 # ---- セキュリティ(第9節) ----
 SESSION_COOKIE_HTTPONLY = True
@@ -124,46 +117,16 @@ if not DEBUG:
     SECURE_SSL_REDIRECT = env_bool("DJANGO_SECURE_SSL_REDIRECT", True)
     SECURE_HSTS_SECONDS = env_int("DJANGO_HSTS_SECONDS", 3600)
 
-# ---- 認証(django-allauth) ----
-# メールでの新規登録を受け付けるか。SMTP設定前は確認メールが届かないため 0 にする。
-ACCOUNT_SIGNUP_OPEN = env_bool("ACCOUNT_SIGNUP_OPEN", True)
-ACCOUNT_ADAPTER = "config.adapters.AccountAdapter"
-ACCOUNT_LOGIN_METHODS = {"email"}
-ACCOUNT_SIGNUP_FIELDS = ["email*", "password1*", "password2*"]
-ACCOUNT_EMAIL_VERIFICATION = "mandatory"  # 確認リンク通過前は利用不可
-ACCOUNT_CONFIRM_EMAIL_ON_GET = False
-ACCOUNT_EMAIL_CONFIRMATION_EXPIRE_DAYS = 1
-ACCOUNT_UNIQUE_EMAIL = True
-ACCOUNT_LOGIN_ON_EMAIL_CONFIRMATION = True
-ACCOUNT_EMAIL_SUBJECT_PREFIX = f"[{SERVICE_NAME}] "
-ACCOUNT_DEFAULT_HTTP_PROTOCOL = "http" if DEBUG else "https"
-ACCOUNT_RATE_LIMITS = {
-    "login": "30/m/ip",
-    "login_failed": "10/m/ip,5/5m/key",
-    "signup": "10/h/ip",
-    "confirm_email": "1/3m/key",
-    "reset_password": "10/h/ip,3/h/key",
-    "reset_password_from_key": "20/m/ip",
-    "change_password": "5/m/user",
-    "manage_email": "10/m/user",
-}
-# 同じメール文字列だけで既存アカウントへ自動連結しない。連結は既存アカウントでログイン後に行う。
-SOCIALACCOUNT_EMAIL_AUTHENTICATION = False
-SOCIALACCOUNT_EMAIL_AUTHENTICATION_AUTO_CONNECT = False
-SOCIALACCOUNT_EMAIL_VERIFICATION = "mandatory"
-SOCIALACCOUNT_LOGIN_ON_GET = False
-SOCIALACCOUNT_PROVIDERS = {
-    "google": {
-        "SCOPE": ["openid", "profile", "email"],
-        "AUTH_PARAMS": {"access_type": "online"},
-        "OAUTH_PKCE_ENABLED": True,
-        "VERIFIED_EMAIL": False,  # Google側の email_verified クレームに従う
-    }
-}
-if os.environ.get("GOOGLE_CLIENT_ID"):
-    SOCIALACCOUNT_PROVIDERS["google"]["APPS"] = [
-        {"client_id": os.environ["GOOGLE_CLIENT_ID"], "secret": os.environ.get("GOOGLE_CLIENT_SECRET", ""), "key": ""}
-    ]
+# ---- 認証(kaikei-django と同じ方式: Google OAuth とメールマジックリンク、パスワードなし) ----
+# メール内のリンクと OAuth の redirect URI はこの値から組み立てる(リクエストの Host は使わない)。
+PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "http://127.0.0.1:8000")
+MAGIC_LINK_TTL_MINUTES = env_int("MAGIC_LINK_TTL_MINUTES", 15)
+GOOGLE_OAUTH_CLIENT_ID = os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "")
+GOOGLE_OAUTH_CLIENT_SECRET = os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "")
+GOOGLE_OAUTH_REDIRECT_URI = os.environ.get("GOOGLE_OAUTH_REDIRECT_URI") or f"{PUBLIC_BASE_URL.rstrip('/')}/auth/google/callback/"
+# メール送信サービスの1日あたり上限(Brevo 無料枠は300通/日)。警告値を超えたらログに警告を出す。
+EMAIL_DAILY_LIMIT = env_int("EMAIL_DAILY_LIMIT", 300)
+EMAIL_DAILY_WARN = env_int("EMAIL_DAILY_WARN", 250)
 
 # ---- メール ----
 if os.environ.get("EMAIL_HOST"):

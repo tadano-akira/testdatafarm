@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block head_title %}ログイン中{% endblock %}
+{% block content %}
+<div class="auth-card panel">
+  <h1>ログイン中…</h1>
+  <form method="post" action="{% url 'accounts:magic_link' %}" id="magic-link-form">
+    {% csrf_token %}
+    <input type="hidden" name="token" value="{{ token }}">
+    <noscript><button type="submit" class="primary">ログインする</button></noscript>
+  </form>
+  <p class="muted">自動で切り替わらない場合は、<button type="submit" form="magic-link-form" class="link">こちら</button>を押してください。</p>
+</div>
+{% endblock %}
+{% block extra_body %}
+<script>document.getElementById("magic-link-form").submit();</script>
+{% endblock %}

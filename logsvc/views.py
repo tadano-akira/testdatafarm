@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import uuid
 
-from allauth.account.decorators import verified_email_required
 from django.conf import settings
+from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.db import IntegrityError, transaction
 from django.http import Http404, JsonResponse
@@ -25,7 +25,7 @@ from .models import FileKind, GeneratedFile, GenerationJob, GenerationPreset, Jo
 def home(request):
     if request.user.is_authenticated:
         return redirect("logsvc:mypage")
-    return redirect("account_login")
+    return redirect("accounts:login")
 
 
 def _parse_uuid(value) -> uuid.UUID | None:
@@ -66,7 +66,7 @@ def _preset_from_post(request) -> GenerationPreset | None:
 # ---------------------------------------------------------------------------
 
 
-@verified_email_required
+@login_required
 @require_GET
 def mypage(request):
     jobs = request.user.jobs.prefetch_related("files").all()[:100]
@@ -77,7 +77,7 @@ def mypage(request):
     )
 
 
-@verified_email_required
+@login_required
 @require_GET
 def job_new(request):
     config = default_config_dict(timezone.localdate())
@@ -91,7 +91,7 @@ def job_new(request):
     return _render_form(request, ConditionForms(config=config), preset=preset)
 
 
-@verified_email_required
+@login_required
 @require_POST
 def job_preview(request):
     forms = ConditionForms(request.POST)
@@ -101,7 +101,7 @@ def job_preview(request):
     return _render_form(request, forms, preview=services.build_preview(forms.config), preset=preset)
 
 
-@verified_email_required
+@login_required
 @require_POST
 def job_create(request):
     forms = ConditionForms(request.POST)
@@ -122,7 +122,7 @@ def _owned_job(request, job_id) -> GenerationJob:
     return get_object_or_404(GenerationJob, pk=job_id, owner=request.user)
 
 
-@verified_email_required
+@login_required
 @require_GET
 def job_detail(request, job_id):
     job = _owned_job(request, job_id)
@@ -145,7 +145,7 @@ def job_detail(request, job_id):
     )
 
 
-@verified_email_required
+@login_required
 @require_GET
 def job_status(request, job_id):
     job = _owned_job(request, job_id)
@@ -163,7 +163,7 @@ def job_status(request, job_id):
     )
 
 
-@verified_email_required
+@login_required
 @require_POST
 def job_regenerate(request, job_id):
     job = _owned_job(request, job_id)
@@ -188,7 +188,7 @@ def job_regenerate(request, job_id):
 # ---------------------------------------------------------------------------
 
 
-@verified_email_required
+@login_required
 @require_GET
 def file_download(request, file_id):
     f = get_object_or_404(GeneratedFile.objects.select_related("job"), pk=file_id, job__owner=request.user)
@@ -229,7 +229,7 @@ def _save_preset(request, forms: ConditionForms, preset: GenerationPreset | None
     return preset
 
 
-@verified_email_required
+@login_required
 def preset_list(request):
     if request.method == "POST":
         forms = ConditionForms(request.POST)
@@ -240,7 +240,7 @@ def preset_list(request):
     return render(request, "logsvc/preset_list.html", {"presets": request.user.presets.all()})
 
 
-@verified_email_required
+@login_required
 def preset_edit(request, preset_id):
     preset = get_object_or_404(GenerationPreset, pk=preset_id, owner=request.user)
     if request.method == "POST":
@@ -253,7 +253,7 @@ def preset_edit(request, preset_id):
     return _render_form(request, forms, preset=preset, edit_preset=preset)
 
 
-@verified_email_required
+@login_required
 @require_POST
 def preset_delete(request, preset_id):
     preset = get_object_or_404(GenerationPreset, pk=preset_id, owner=request.user)
@@ -263,7 +263,7 @@ def preset_delete(request, preset_id):
     return redirect("logsvc:preset_list")
 
 
-@verified_email_required
+@login_required
 @require_POST
 def preset_duplicate(request, preset_id):
     preset = get_object_or_404(GenerationPreset, pk=preset_id, owner=request.user)

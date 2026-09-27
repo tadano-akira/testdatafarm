@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block head_title %}メールを確認してください{% endblock %}
+{% block content %}
+<div class="auth-card panel">
+  <h1>メールを確認してください</h1>
+  <p><strong>{{ email }}</strong> 宛てに、ログイン用のリンクを送信しました。</p>
+  <ul>
+    <li>リンクの有効期限は{{ ttl }}分です。1回使うと無効になります。</li>
+    <li>届かない場合は、迷惑メールフォルダを確認してください。</li>
+    <li>再送信は1分ほど待ってから行ってください。</li>
+  </ul>
+  <div class="actions"><a class="button" href="{% url 'accounts:login' %}">ログイン画面へ戻る</a></div>
+</div>
+{% endblock %}

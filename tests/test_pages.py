@@ -23,7 +23,6 @@ def test_pages_render(client):
         reverse("logsvc:job_new"),
         reverse("logsvc:preset_list"),
         reverse("logsvc:job_detail", args=[job.id]),
-        reverse("account_email"),
     ]:
         resp = client.get(url)
         assert resp.status_code == 200, url
@@ -33,6 +32,6 @@ def test_pages_render(client):
 
 
 def test_login_page_renders(client):
-    resp = client.get(reverse("account_login"))
+    resp = client.get(reverse("accounts:login"))
     assert resp.status_code == 200
     assert "TestDataFarm" in resp.content.decode()

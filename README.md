@@ -25,12 +25,13 @@ python -m venv .venv
 $env:DJANGO_DEBUG = "1"
 $env:LOGSVC_DEV_EAGER = "1"   # Redis・ワーカーなしで、登録時にその場で生成する(開発専用)
 .venv\Scripts\python manage.py migrate
-.venv\Scripts\python manage.py createsuperuser
+.venv\Scripts\python manage.py create_user you@example.com --superuser
 .venv\Scripts\python manage.py runserver
 ```
 
-- 確認メールはコンソールに出力されます。表示されたリンクを開くと登録が完了します。
-- Google認証を試す場合は `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` を設定します。
+- ログインはメールのリンク(マジックリンク)かGoogleで行います。パスワードは使いません。
+- 開発環境ではメールを送らず、サーバーのコンソールにログインリンクを出力します。
+- Googleログインを試す場合は `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET` を設定します。リダイレクトURIは `http://127.0.0.1:8000/auth/google/callback/` です。
 - 非同期実行を試す場合は `LOGSVC_DEV_EAGER` を外し、Redisを起動して次を実行します。
 
 ```powershell
@@ -54,19 +55,46 @@ $env:LOGSVC_DEV_EAGER = "1"   # Redis・ワーカーなしで、登録時にそ�
 3. `.env.example` を `.env` にコピーし、次の値を設定します。
    - 秘密鍵、DBパスワード
    - `CLOUDFLARE_TUNNEL_TOKEN`、`LOGSVC_HOST_DATA_DIR`。どちらも未設定だと起動しません。
-4. 起動し、最初の管理者を作成します。
+4. ログインの設定を `.env` に入れます(次節「ログイン」)。
+5. 起動し、最初の管理者を作成します。
 
    ```bash
    docker compose up -d --build
-   docker compose exec web python manage.py create_verified_user you@example.com --superuser
+   docker compose exec web python manage.py create_user you@example.com --superuser
    ```
 
-   - `create_verified_user` はメール確認済みのユーザーを作ります。SMTP未設定の間は、ユーザーの追加もこのコマンドで行います。
-   - 通常の `createsuperuser` で作ったユーザーは、メール未確認のためログインできません。
-5. SMTPを設定したら、`ACCOUNT_SIGNUP_OPEN=1` にしてメールでの新規登録を開放します。
-6. Googleログインを使う場合は、Google Cloud Console の承認済みリダイレクトURIに `https://farm.mopeo.org/accounts/google/login/callback/` を登録します。
+   作成後は、そのメールアドレスでマジックリンクかGoogleからログインします。
 
 ホストのポートは公開しません。外部からは Cloudflare Tunnel(cloudflared コンテナ)→ nginx の経路だけで到達します。
+
+### ログイン
+
+kaikei-django と同じ方式です。パスワードは使いません。
+
+| 方式 | 内容 |
+|---|---|
+| メール(マジックリンク) | 入力したアドレスにリンクを送ります。有効期限は15分で、1回使うと無効になります |
+| Google | OAuth 2.0 の認可コードフローです。Google側でメールアドレスが確認済みの場合だけ受け付けます |
+
+- 初回のログイン時にアカウントを作成します。別の新規登録画面はありません。
+- 同じメールアドレスのアカウントには、メールでもGoogleでも同じアカウントとしてログインします。
+- 管理画面(`/admin/`)も同じ方法でログインします。管理者は `create_user --superuser` で作成します。
+- 送信回数は、同じアドレスに1分1回・1時間5回、同じ接続元IPから1時間20回までです。超えても画面の表示は変えません。
+- ログインの成功・失敗とメール送信は、管理画面の「認証ログ」で確認できます。
+
+`.env` の設定項目は次のとおりです。
+
+| 項目 | 内容 |
+|---|---|
+| `PUBLIC_BASE_URL` | `https://farm.mopeo.org`。メール内のリンクとGoogleのリダイレクトURIの基点 |
+| `EMAIL_HOST` ほか `EMAIL_*`、`DEFAULT_FROM_EMAIL` | メール送信(Brevo SMTP を想定) |
+| `EMAIL_DAILY_LIMIT` / `EMAIL_DAILY_WARN` | 1日あたりの送信上限と警告値 |
+| `GOOGLE_OAUTH_CLIENT_ID` / `GOOGLE_OAUTH_CLIENT_SECRET` | 未設定ならGoogleボタンを表示しない |
+
+Google Cloud Console の OAuth クライアントには、次を登録します。
+
+- 承認済みの JavaScript 生成元:`https://farm.mopeo.org`
+- 承認済みのリダイレクト URI:`https://farm.mopeo.org/auth/google/callback/`
 
 ### プロセス構成
 

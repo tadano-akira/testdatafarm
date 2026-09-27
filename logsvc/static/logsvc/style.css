@@ -68,6 +68,14 @@ button.link { border: none; background: none; color: var(--accent); padding: 0; 
 .stat .label { color: var(--muted); font-size: 0.85rem; }
 .stat .value { font-size: 1.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 details summary { cursor: pointer; font-weight: 600; }
+header.site .nav-user { color: var(--muted); font-size: 0.85rem; max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.auth-card { max-width: 480px; margin: 24px auto; }
+.auth-card h1 { font-size: 1.4rem; }
+.auth-card .field { grid-template-columns: 1fr; }
+.button.google { display: block; text-align: center; padding: 10px 14px; font-weight: 600; border-color: #c4ccd6; }
+.button.google::before { content: "G"; display: inline-block; width: 1.4em; margin-right: 8px; font-weight: 700; color: #4285f4; }
+.divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 0.85rem; margin: 18px 0 6px; }
+.divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
 @media (max-width: 700px) {
   .field { grid-template-columns: 1fr; }
 }

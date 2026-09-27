@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block head_title %}ログイン{% endblock %}
+{% block content %}
+<div class="auth-card panel">
+  <h1>ログイン</h1>
+  <p class="muted">アカウントをお持ちでない場合も、同じ手順で始められます。初回のログイン時にアカウントを作成します。</p>
+
+  {% if google_enabled %}
+    <a class="button google" href="{% url 'accounts:google_start' %}">Googleでログイン</a>
+    <div class="divider"><span>または</span></div>
+  {% endif %}
+
+  <form method="post" action="{% url 'accounts:magic_link_request' %}" novalidate>
+    {% csrf_token %}
+    <div class="field">
+      <label for="{{ form.email.id_for_label }}">{{ form.email.label }}</label>
+      <div>{{ form.email }}{{ form.email.errors }}</div>
+    </div>
+    <div class="actions"><button type="submit" class="primary">ログインリンクを送信</button></div>
+  </form>
+  <p class="muted">入力したアドレスに、ログイン用のリンクを送ります。パスワードは使いません。</p>
+</div>
+{% endblock %}
