@@ -113,7 +113,8 @@ services:
     logging: *logging
     depends_on: [web]
     volumes:
-      - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      # ファイル単位でマウントすると git pull で置き換えた新しい設定が見えないため、フォルダ単位でマウントする
+      - ./deploy/nginx:/etc/nginx/conf.d:ro
       - static:/srv/static:ro
       - ${LOGSVC_HOST_DATA_DIR:?LOGSVC_HOST_DATA_DIR (HDD上の保存先) を .env に設定してください}:/data:ro
 
