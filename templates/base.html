@@ -19,8 +19,7 @@
     </a>
     <nav>
       {% if user.is_authenticated %}
-        <a href="{% url 'logsvc:mypage' %}">マイページ</a>
-        <a href="{% url 'logsvc:job_new' %}">log生成</a>
+        <a href="{% url 'logsvc:job_new' %}">ログ生成</a>
         {% if user.is_staff %}<a href="{% url 'testusers:users' %}">テストユーザー</a><a href="{% url 'mailinbox:run_list' %}">メールテスト</a><a href="/mailpit/">受信メール</a><a href="{% url 'admin:index' %}">管理</a>{% endif %}
         <span class="nav-user" title="{{ user.email }}">{{ user.email }}</span>
         <form class="inline" method="post" action="{% url 'accounts:logout' %}">{% csrf_token %}<button class="link" type="submit">ログアウト</button></form>
