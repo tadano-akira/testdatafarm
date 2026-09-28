@@ -159,7 +159,7 @@ MAILTEST_MAX_WORKERS = env_int("MAILTEST_MAX_WORKERS", 16)
 MAILTEST_ALLOW_HTTP = env_bool("MAILTEST_ALLOW_HTTP", False)  # 開発専用。本番は https のみ
 MAILTEST_CHECK_PUBLIC_IP = env_bool("MAILTEST_CHECK_PUBLIC_IP", True)  # 内部アドレスへのアクセスを拒否する
 # サンプル対象サービス(動作確認用)の1日あたりの確認メール送信上限。Brevo の送信枠を他と共用するため小さくする。
-SAMPLE_TARGET_DAILY_LIMIT = env_int("SAMPLE_TARGET_DAILY_LIMIT", 30)
+SAMPLE_TARGET_DAILY_LIMIT = env_int("SAMPLE_TARGET_DAILY_LIMIT", 250)
 MAIL_INGEST_BATCH = env_int("MAIL_INGEST_BATCH", 200)  # 1回の取り込みで処理する最大件数
 MAIL_INGEST_MAX_ATTEMPTS = env_int("MAIL_INGEST_MAX_ATTEMPTS", 8)
 

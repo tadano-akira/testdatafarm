@@ -101,6 +101,12 @@ class ProfileSignupForm(SignupForm):
         return data
 
 
+def remaining_today() -> int:
+    """直近24時間で、あと何通の確認メールを送れるか。"""
+    sent = SampleSignup.objects.filter(mail_sent_at__gte=timezone.now() - timedelta(days=1)).count()
+    return max(0, settings.SAMPLE_TARGET_DAILY_LIMIT - sent)
+
+
 def _render(request, template, context=None, status=200):
     response = render(request, f"sampletarget/{template}", context or {}, status=status)
     response["X-Robots-Tag"] = "noindex, nofollow"
@@ -124,8 +130,7 @@ def _signup(request, form_class, template):
         return _render(request, template, context, status=200 if request.method == "GET" else 400)
 
     email = form.cleaned_data["email"]
-    sent_today = SampleSignup.objects.filter(mail_sent_at__gte=timezone.now() - timedelta(days=1)).count()
-    if sent_today >= settings.SAMPLE_TARGET_DAILY_LIMIT:
+    if remaining_today() <= 0:
         return _render(request, "message.html", {"title": "受付停止中", "message": "本日の受付上限に達しました。"}, status=429)
 
     existing = SampleSignup.objects.filter(email=email).first()

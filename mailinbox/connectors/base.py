@@ -40,14 +40,36 @@ def retry_after_seconds(resp: Response) -> float | None:
         return None
 
 
+def page_hint(text: str, limit: int = 80) -> str:
+    """失敗時の記録用に、相手の画面の見出し・文言を短く取り出す(原因の手がかりにする)。"""
+    parts = []
+    for tag in ("title", "h1", "h2"):
+        m = re.search(rf"<{tag}[^>]*>(.*?)</{tag}>", text, flags=re.I | re.S)
+        if m:
+            value = html.unescape(re.sub(r"<[^>]+>|\s+", " ", m.group(1))).strip()
+            if value and value not in parts:
+                parts.append(value)
+    if not parts:
+        body = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", text, flags=re.I | re.S)
+        parts.append(html.unescape(re.sub(r"<[^>]+>|\s+", " ", body)).strip())
+    m = re.search(r"<p[^>]*>(.*?)</p>", text, flags=re.I | re.S)
+    if m:
+        value = html.unescape(re.sub(r"<[^>]+>|\s+", " ", m.group(1))).strip()
+        if value and value not in parts:
+            parts.append(value)
+    return " / ".join(p for p in parts if p)[:limit]
+
+
 def judge(resp: Response, success_text: str, step: str) -> StepResult:
     """HTTP 200 だけで成功としない。成功条件の文言が指定されていれば、その有無で判定する。"""
+    hint = page_hint(resp.text)
+    suffix = f"「{hint}」" if hint else ""
     if resp.status in RETRYABLE_STATUSES:
-        return StepResult(RETRY, resp.status, f"{step}: 一時的なエラー(HTTP {resp.status})", retry_after_seconds(resp))
+        return StepResult(RETRY, resp.status, f"{step}: 一時的なエラー(HTTP {resp.status}){suffix}", retry_after_seconds(resp))
     if resp.status >= 400:
-        return StepResult(FAILED, resp.status, f"{step}: HTTP {resp.status}")
+        return StepResult(FAILED, resp.status, f"{step}: HTTP {resp.status}{suffix}")
     if success_text and success_text not in resp.text:
-        return StepResult(FAILED, resp.status, f"{step}: 成功条件の文言が見つかりません")
+        return StepResult(FAILED, resp.status, f"{step}: 成功条件の文言が見つかりません{suffix}")
     return StepResult(OK, resp.status, f"{step}: 成功")
 
 

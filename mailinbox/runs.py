@@ -22,7 +22,7 @@ from django.db.models import Count
 from django.utils import timezone
 
 from . import connectors, mailpit
-from .models import AccountStatus, AllowedTargetDomain, InboundMail, RunMode, RunStatus, TestAccount, TestRun
+from .models import AccountEvent, AccountStatus, AllowedTargetDomain, InboundMail, RunMode, RunStatus, TestAccount, TestRun
 from .net import allowed_domains_from, host_allowed
 
 logger = logging.getLogger("mailinbox")
@@ -199,6 +199,43 @@ def finish_run(run: TestRun) -> None:
     _set_status(
         run, (RunStatus.RUNNING, RunStatus.PAUSED), RunStatus.FINISHED, "実行中・停止中の実行だけを終了できます。", finished_at=timezone.now()
     )
+
+
+def retryable_accounts(run: TestRun):
+    """「要確認」のうち、登録をやり直しても二重登録にならないアカウント。
+
+    登録が一度も成功しておらず(registered_at が空)、結果不明の記録もないものに限る。
+    結果不明のアカウントは相手側で登録済みの可能性があるため対象にしない。
+    """
+    unknown = (
+        AccountEvent.objects.filter(account__run=run, ok__isnull=True)
+        .exclude(kind="system", detail="再試行のため「登録待ち」に戻しました")
+        .values("account_id")
+    )
+    return run.accounts.filter(status=AccountStatus.NEEDS_REVIEW, registered_at__isnull=True).exclude(id__in=unknown)
+
+
+@transaction.atomic
+def retry_unregistered(run: TestRun) -> int:
+    """要確認のうち未登録のアカウントを「登録待ち」に戻す。終了した実行は「停止中」に戻す(再開で登録が始まる)。"""
+    run = TestRun.objects.select_for_update().get(pk=run.pk)
+    if run.mode != RunMode.CONNECTOR:
+        raise RunError("コネクターの実行だけが対象です。")
+    if run.status == RunStatus.DRAFT:
+        raise RunError("開始前の実行は対象外です。")
+    ids = list(retryable_accounts(run).values_list("id", flat=True))
+    if not ids:
+        raise RunError("やり直せるアカウントはありません(登録済み・結果不明のアカウントは対象外です)。")
+    TestAccount.objects.filter(id__in=ids).update(
+        status=AccountStatus.PENDING, attempts=0, next_attempt_at=None, last_error=""
+    )
+    AccountEvent.objects.bulk_create(
+        [AccountEvent(account_id=i, kind="system", ok=None, detail="再試行のため「登録待ち」に戻しました") for i in ids]
+    )
+    if run.status == RunStatus.FINISHED:
+        run.status, run.finished_at, run.paused_at = RunStatus.PAUSED, None, timezone.now()
+        run.save(update_fields=["status", "finished_at", "paused_at"])
+    return len(ids)
 
 
 def delete_run(run: TestRun) -> dict:

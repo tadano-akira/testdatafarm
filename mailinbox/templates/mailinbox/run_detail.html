@@ -31,6 +31,13 @@
     <a class="button" href="{% url 'mailinbox:run_csv' run.run_id %}">結果CSV</a>
     <a class="button" href="{{ mailpit_search_url }}" target="_blank" rel="noopener">この実行の受信メール(Mailpit)</a>
   </div>
+  {% if retryable and run.status != RunStatus.DRAFT %}
+    <div class="notice warn">
+      「要確認」のうち、まだ登録できていないアカウントが{{ retryable }}件あります(相手側の上限・一時的なエラーなど)。
+      <form method="post" action="{% url 'mailinbox:run_action' run.run_id 'retry' %}" class="inline">{% csrf_token %}<button>{{ retryable }}件を「登録待ち」に戻す</button></form>
+      <div class="muted">登録済み・結果不明のアカウントは、二重登録を避けるため対象外です。終了した実行は「停止中」に戻るので、「再開」で登録を始めます。</div>
+    </div>
+  {% endif %}
   <p class="muted">停止中も受信メールは保存し続けます。停止中は新しい登録・認証を始めず、期限切れの判定も止めます。</p>
 </section>
 

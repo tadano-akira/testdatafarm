@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from django import forms
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.paginator import Paginator
@@ -49,6 +50,24 @@ class RunForm(forms.Form):
 CONNECTOR_FIELDS = ("register_rate", "register_concurrency", "verify_concurrency", "max_attempts")
 
 
+def sample_remaining() -> int:
+    from sampletarget.views import remaining_today
+
+    return remaining_today()
+
+
+def uses_sample_target(run: TestRun) -> bool:
+    """実行の登録画面が、このサービスのサンプル対象サービスか。"""
+    from urllib.parse import urlsplit
+
+    url = (run.connector_config or {}).get("signup_url", "")
+    return (
+        run.mode == RunMode.CONNECTOR
+        and urlsplit(url).hostname == urlsplit(settings.PUBLIC_BASE_URL).hostname
+        and urlsplit(url).path.startswith("/sample-target/")
+    )
+
+
 def _connector_forms(data=None) -> dict[str, forms.Form]:
     return {key: cls.config_form_class(data, prefix=key) for key, cls in connectors.REGISTRY.items()}
 
@@ -87,6 +106,13 @@ def run_new(request):
                 form.add_error(None, str(exc))
             else:
                 messages.success(request, f"実行 {run.run_id} を作成しました({run.account_count:,}件)。")
+                remaining = sample_remaining()
+                if uses_sample_target(run) and run.account_count > remaining:
+                    messages.warning(
+                        request,
+                        f"サンプル対象サービスの確認メールは、直近24時間であと{remaining:,}通しか送れません。"
+                        f"超えた分は「要確認(HTTP 429)」になります。時間をおいて「登録待ちに戻す」で再開できます。",
+                    )
                 return redirect("mailinbox:run_detail", run_id=run.run_id)
     example = runs.make_address(runs.next_run_id(), 1)
     return render(
@@ -98,6 +124,8 @@ def run_new(request):
             "connector_forms": [(key, connectors.REGISTRY[key], f) for key, f in config_forms.items()],
             "connector_fields": [form[name] for name in CONNECTOR_FIELDS],
             "allowed_domains": AllowedTargetDomain.objects.all(),
+            "sample_remaining": sample_remaining(),
+            "sample_limit": settings.SAMPLE_TARGET_DAILY_LIMIT,
         },
     )
 
@@ -126,6 +154,7 @@ def run_detail(request, run_id):
             "mailpit_search_url": mailpit.search_url(run.run_id),
             "RunStatus": RunStatus,
             "connector": runs.run_connector(run),
+            "retryable": runs.retryable_accounts(run).count() if run.mode == RunMode.CONNECTOR else 0,
         },
     )
 
@@ -161,6 +190,16 @@ def run_action(request, run_id, action):
             return redirect("mailinbox:run_detail", run_id=run_id)
         messages.success(request, f"実行 {run_id} を削除しました(受信メール{result['mails']}件を含む)。")
         return redirect("mailinbox:run_list")
+    if action == "retry":
+        try:
+            n = runs.retry_unregistered(run)
+        except runs.RunError as exc:
+            messages.error(request, str(exc))
+        else:
+            run.refresh_from_db()
+            hint = "「再開」を押すと登録を始めます。" if run.status == RunStatus.PAUSED else "実行エンジンが順に登録します。"
+            messages.success(request, f"{n}件を「登録待ち」に戻しました。{hint}")
+        return redirect("mailinbox:run_detail", run_id=run_id)
     if action not in handlers:
         return HttpResponse(status=404)
     try:

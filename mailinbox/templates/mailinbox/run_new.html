@@ -25,6 +25,7 @@
   <section class="panel" id="connector-section">
     <h2>コネクター</h2>
     <p class="muted">アクセスできるのは、管理画面の「許可ドメイン」に登録したドメインだけです(https のみ)。
+      サンプル対象サービス(<code>/sample-target/</code>)の確認メールは、直近24時間であと <strong>{{ sample_remaining }}通</strong> 送れます(上限{{ sample_limit }}通)。<br>
       現在の許可ドメイン:{% for d in allowed_domains %}<code>{{ d }}</code>{% if not forloop.last %}、{% endif %}{% empty %}<strong>未登録</strong>(<a href="{% url 'admin:mailinbox_allowedtargetdomain_add' %}">登録する</a>){% endfor %}</p>
     <div class="field">
       <label for="{{ form.connector.id_for_label }}">{{ form.connector.label }}</label>
