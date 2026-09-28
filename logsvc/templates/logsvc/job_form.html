@@ -3,6 +3,7 @@
 {% block head_title %}{% if edit_preset %}保存条件の編集{% else %}生成条件{% endif %}{% endblock %}
 {% block content %}
 <h1>{% if edit_preset %}保存条件の編集: {{ edit_preset.name }}{% elif preview %}生成前の確認{% else %}生成条件の入力{% endif %}</h1>
+{% if not edit_preset %}<p><a href="{% url 'logsvc:preset_list' %}">保存条件</a>(保存した生成条件の呼び出し・変更・複製・削除)</p>{% endif %}
 {% if preset and not edit_preset %}<p class="muted">保存条件「{{ preset.name }}」を呼び出しています。</p>{% endif %}
 {% if not service.accepting_jobs %}
   <div class="notice warn">{{ service.suspend_message|default:"現在、新規の生成受付を停止しています。条件の保存は可能です。" }}</div>
