@@ -90,7 +90,7 @@ def create_run(
     if connector:
         check_connector_targets(connector, connector_config)
         connector_obj = connectors.get_connector(connector, connector_config)
-        if connector_obj.needs_profile:
+        if connector_obj.needs_profile and connector_config.get("profile_source") != "set":
             # 同じ登録データを再現できるよう、シードと年齢の基準日を設定に固定する
             if connector_config.get("seed") is None:
                 connector_config["seed"] = secrets.randbelow(2**32)
@@ -116,6 +116,9 @@ def create_run(
         created_by=user,
     )
     profiles = _profiles(connector_obj, run_id, domain, count, connector_config)
+    if connector_config.get("user_set_name"):
+        run.connector_config = connector_config
+        run.save(update_fields=["connector_config"])
     TestAccount.objects.bulk_create(
         [
             TestAccount(run=run, seq=i, email=make_address(run_id, i, domain), profile=profiles[i - 1] if profiles else {})
@@ -134,6 +137,18 @@ def _profiles(connector_obj, run_id: str, domain: str, count: int, config: dict)
 
     if connector_obj is None or not connector_obj.needs_profile:
         return None
+    if config.get("profile_source") == "set":
+        # 保存したテストユーザーを写し取る(後でセットを編集・削除しても、この実行には影響しない)
+        from testusers import sets
+        from testusers.models import TestUserSet
+
+        try:
+            rows = sets.profiles_for_run(config.get("user_set"), count)
+        except sets.SetError as exc:
+            raise RunError(str(exc)) from exc
+        user_set = TestUserSet.objects.get(pk=config["user_set"])
+        config["user_set_name"], config["user_set_count"] = user_set.name, user_set.count
+        return [dict(row, email=make_address(run_id, i, domain)) for i, row in enumerate(rows, start=1)]
     spec = connector_obj.profile_spec(count, dt.date.fromisoformat(config["reference_date"]))
     try:
         spec.validate()

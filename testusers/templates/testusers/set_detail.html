@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block head_title %}{{ user_set.name }}{% endblock %}
+{% block content %}
+<h1>{{ user_set.name }}</h1>
+<p><a href="{% url 'testusers:set_list' %}">保存したテストユーザーの一覧に戻る</a></p>
+<section class="panel">
+  <p>人数:{{ user_set.count|intcomma }}名 / 作成方法:{{ user_set.get_source_display }} / 更新:{{ user_set.updated_at|date:"Y-m-d H:i" }}</p>
+  {% if user_set.memo %}<p>メモ:{{ user_set.memo }}</p>{% endif %}
+  <div class="actions">
+    <a class="button primary" href="{% url 'testusers:set_download' user_set.pk %}">CSVを書き出す(編集用・パスワードを含む)</a>
+    <a class="button" href="{% url 'mailinbox:run_new' %}">このセットでメールテストを作成</a>
+  </div>
+  <details>
+    <summary>作成・追加の履歴</summary>
+    <ul>{% for h in user_set.history %}<li>{{ h.at }} {% if h.type == "generated" %}生成(シード {{ h.spec.seed }}、{{ h.start_index }}番から){% else %}取り込み({{ h.filename }}){% endif %} {{ h.added }}名</li>{% endfor %}</ul>
+  </details>
+</section>
+
+<h2>内容</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th class="num">番号</th>{% for h in headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+  <tbody>{% for no, values in rows %}<tr><td class="num">{{ no }}</td>{% for v in values %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+</table></div>
+<div class="actions">
+  {% if page.has_previous %}<a class="button" href="?page={{ page.previous_page_number }}">前へ</a>{% endif %}
+  <span class="muted">{{ page.number }} / {{ page.paginator.num_pages }}ページ</span>
+  {% if page.has_next %}<a class="button" href="?page={{ page.next_page_number }}">次へ</a>{% endif %}
+</div>
+
+<section class="panel">
+  <h2>CSVを取り込んで追加する</h2>
+  <form method="post" action="{% url 'testusers:set_list' %}" enctype="multipart/form-data">
+    {% csrf_token %}
+    {% include "testusers/_save_fields.html" with form=upload_form %}
+    <div class="actions"><button type="submit">取り込む</button></div>
+  </form>
+</section>
+
+<details class="panel">
+  <summary>このセットを削除する</summary>
+  <p>このセットを削除します。作成済みのメールテストの実行は、作成時にデータを写し取っているので影響しません。</p>
+  <form method="post" action="{% url 'testusers:set_delete' user_set.pk %}" onsubmit="return confirm('「{{ user_set.name|escapejs }}」を削除しますか?');">{% csrf_token %}<button class="danger">削除する</button></form>
+</details>
+{% endblock %}

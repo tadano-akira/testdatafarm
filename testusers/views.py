@@ -6,12 +6,18 @@ import secrets
 from urllib.parse import urlencode
 
 from django import forms
+from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
+from django.core.paginator import Paginator
 from django.http import StreamingHttpResponse
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.views.decorators.http import require_POST
 
 from testdata import users
+
+from . import sets
+from .models import TestUserSet
 
 PREVIEW_ROWS = 20
 
@@ -108,6 +114,7 @@ def users_page(request):
             "rows": rows,
             "download_query": request.GET.urlencode(),
             "postal_meta": users.postal_meta(),
+            "save_form": SaveTargetForm(),
         },
     )
 
@@ -126,3 +133,122 @@ def users_download(request):
     response = StreamingHttpResponse(users.iter_csv(spec, bom=bom), content_type="text/csv; charset=utf-8")
     response["Content-Disposition"] = f'attachment; filename="testusers_{spec.count}_seed{spec.seed}.csv"'
     return response
+
+
+# ---------------------------------------------------------------------------
+# 保存したテストユーザー(セット)
+# ---------------------------------------------------------------------------
+
+
+def _set_choices():
+    return [("", "選択してください")] + [(str(s.pk), str(s)) for s in TestUserSet.objects.order_by("name")]
+
+
+class SaveTargetForm(forms.Form):
+    """保存先:新しいセット(名前)か、既存のセットへの追加。"""
+
+    target = forms.ChoiceField(
+        label="保存先", choices=[("new", "新しいセットとして保存"), ("append", "既存のセットに追加")], initial="new", widget=forms.RadioSelect
+    )
+    name = forms.CharField(label="新しいセットの名前", max_length=100, required=False)
+    memo = forms.CharField(label="メモ", max_length=200, required=False, widget=forms.TextInput(attrs={"class": "wide"}))
+    user_set = forms.ChoiceField(label="追加先のセット", required=False, choices=())
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["user_set"].choices = _set_choices()
+
+    def clean(self):
+        cd = super().clean()
+        if cd.get("target") == "new" and not (cd.get("name") or "").strip():
+            self.add_error("name", "名前を入力してください。")
+        if cd.get("target") == "append" and not cd.get("user_set"):
+            self.add_error("user_set", "追加先のセットを選んでください。")
+        return cd
+
+    def destination(self) -> dict:
+        cd = self.cleaned_data
+        if cd["target"] == "append":
+            return {"user_set": get_object_or_404(TestUserSet, pk=cd["user_set"])}
+        return {"name": cd["name"], "memo": cd["memo"]}
+
+
+class UploadForm(SaveTargetForm):
+    file = forms.FileField(label="CSVファイル", help_text="テストユーザーのCSV(見出し行つき)。UTF-8 と Shift_JIS に対応しています。")
+
+
+@staff_member_required
+@require_POST
+def users_save(request):
+    """生成画面の条件で作ったユーザーを、セットに保存する(条件はクエリーで受け取る)。"""
+    form = _bound_form(request)
+    target = SaveTargetForm(request.POST)
+    if form is None or not form.is_valid() or form.cleaned_data["seed"] is None or not target.is_valid():
+        messages.error(request, "保存できませんでした。保存先と条件を確認してください。")
+        return redirect(f"{redirect('testusers:users').url}?{request.GET.urlencode()}")
+    try:
+        user_set = sets.save_generated(form.to_spec(), user=request.user, **target.destination())
+    except (sets.SetError, users.SpecError) as exc:
+        messages.error(request, str(exc))
+        return redirect(f"{redirect('testusers:users').url}?{request.GET.urlencode()}")
+    messages.success(request, f"{form.cleaned_data['count']:,}名を「{user_set.name}」に保存しました(合計{user_set.count:,}名)。")
+    return redirect("testusers:set_detail", pk=user_set.pk)
+
+
+@staff_member_required
+def set_list(request):
+    form = UploadForm(request.POST or None, request.FILES or None)
+    import_errors = None
+    if request.method == "POST" and form.is_valid():
+        upload = form.cleaned_data["file"]
+        try:
+            user_set = sets.import_csv(upload.read(), filename=upload.name, user=request.user, **form.destination())
+        except users.ImportError_ as exc:
+            import_errors = exc.errors
+        except sets.SetError as exc:
+            form.add_error(None, str(exc))
+        else:
+            messages.success(request, f"CSVを取り込みました(「{user_set.name}」合計{user_set.count:,}名)。")
+            return redirect("testusers:set_detail", pk=user_set.pk)
+    return render(
+        request,
+        "testusers/set_list.html",
+        {"sets": TestUserSet.objects.all(), "form": form, "import_errors": import_errors},
+        status=400 if request.method == "POST" else 200,
+    )
+
+
+@staff_member_required
+def set_detail(request, pk):
+    user_set = get_object_or_404(TestUserSet, pk=pk)
+    page = Paginator(user_set.users.order_by("no"), 50).get_page(request.GET.get("page"))
+    columns = [k for k in users.FIELDS if k not in ("last_name_hira", "first_name_hira", "full_name", "full_name_kana", "address")]
+    return render(
+        request,
+        "testusers/set_detail.html",
+        {
+            "user_set": user_set,
+            "page": page,
+            "headers": [users.FIELDS[k] for k in columns],
+            "rows": [(u.no, [u.data.get(k, "") for k in columns]) for u in page],
+            "upload_form": UploadForm(initial={"target": "append", "user_set": str(user_set.pk)}),
+        },
+    )
+
+
+@staff_member_required
+def set_download(request, pk):
+    user_set = get_object_or_404(TestUserSet, pk=pk)
+    response = StreamingHttpResponse(users.export_csv(sets.iter_rows(user_set)), content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="testusers_set{user_set.pk}_{user_set.count}.csv"'
+    return response
+
+
+@staff_member_required
+@require_POST
+def set_delete(request, pk):
+    user_set = get_object_or_404(TestUserSet, pk=pk)
+    name = user_set.name
+    user_set.delete()  # 作成済みのメールテストの実行は、作成時に写し取ったデータを持つので影響しない
+    messages.success(request, f"「{name}」を削除しました。")
+    return redirect("testusers:set_list")

@@ -3,6 +3,7 @@
 {% block head_title %}テストユーザー生成{% endblock %}
 {% block content %}
 <h1>テストユーザー生成</h1>
+<p><a href="{% url 'testusers:set_list' %}">保存したテストユーザー</a>(メールテストで使うデータ・CSVの取り込み)</p>
 <p class="muted">架空の氏名・住所・電話番号などをCSVで作ります。住所は実在の郵便番号・町域に架空の番地・建物名を組み合わせます。
   偶然に実在の人物・住所と一致する場合があるため、テスト以外の用途に使わないでください。</p>
 
@@ -35,6 +36,16 @@
     <tbody>{% for row in rows %}<tr>{% for v in row %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody>
   </table></div>
   <p class="muted">このページのURLを保存しておけば、同じデータをいつでも作り直せます。</p>
+</section>
+
+<section class="panel">
+  <h2>この条件で作った{{ spec.count }}名を保存する</h2>
+  <p class="muted">保存したテストユーザーは、メールテスト(追加入力ありのコネクター)の登録データとして使えます。既存のセットに追加する場合は、番号の続きから作るので、同じシードでも重複しません。</p>
+  <form method="post" action="{% url 'testusers:save' %}?{{ download_query }}">
+    {% csrf_token %}
+    {% include "testusers/_save_fields.html" with form=save_form %}
+    <div class="actions"><button type="submit" class="primary">保存</button></div>
+  </form>
 </section>
 {% endif %}
 {% endblock %}

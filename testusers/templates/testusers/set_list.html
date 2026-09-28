@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block head_title %}保存したテストユーザー{% endblock %}
+{% block content %}
+<h1>保存したテストユーザー</h1>
+<p class="muted">メールテスト(追加入力ありのコネクター)で「保存したテストユーザー」を選ぶと、ここのデータで登録します。
+  実行の件数とセットの人数が一致しない場合は作成できません。<a href="{% url 'testusers:users' %}">テストユーザー生成</a>で作って保存するか、CSVを取り込んでください。</p>
+
+{% if sets %}
+<div class="table-wrap"><table>
+  <thead><tr><th>名前</th><th class="num">人数</th><th>作成方法</th><th>メモ</th><th>更新日時</th></tr></thead>
+  <tbody>
+  {% for s in sets %}
+    <tr><td><a href="{% url 'testusers:set_detail' s.pk %}">{{ s.name }}</a></td><td class="num">{{ s.count|intcomma }}</td>
+      <td>{{ s.get_source_display }}</td><td>{{ s.memo }}</td><td>{{ s.updated_at|date:"Y-m-d H:i" }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}
+<div class="panel">まだ保存したテストユーザーはありません。</div>
+{% endif %}
+
+<section class="panel">
+  <h2>CSVを取り込む</h2>
+  <p class="muted">テストユーザーのCSV(生成画面や、セットの「CSVを書き出す」で作ったもの)を編集して取り込めます。
+    1行でも誤りがあれば、1件も取り込みません。氏名(全体)・ひらがな・住所(全体)・年齢は、姓・名・住所などの列から作り直します。</p>
+  {% if import_errors %}
+    <div class="notice error"><strong>取り込めませんでした。</strong>
+      <ul>{% for e in import_errors %}<li>{{ e }}</li>{% endfor %}</ul></div>
+  {% endif %}
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    {% include "testusers/_save_fields.html" %}
+    <div class="actions"><button type="submit" class="primary">取り込む</button></div>
+  </form>
+</section>
+{% endblock %}

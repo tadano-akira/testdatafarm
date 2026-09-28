@@ -260,8 +260,9 @@ def generate_user(spec: UserSpec, index: int, email: str | None = None) -> dict[
     return user
 
 
-def iter_users(spec: UserSpec, email_for: Callable[[int], str] | None = None) -> Iterator[dict[str, str]]:
-    for i in range(1, spec.count + 1):
+def iter_users(spec: UserSpec, email_for: Callable[[int], str] | None = None, start: int = 1) -> Iterator[dict[str, str]]:
+    """start 番目から count 件。既存のセットへの追加では、続きの番号から作って重複を避ける。"""
+    for i in range(start, start + spec.count):
         yield generate_user(spec, i, email_for(i) if email_for else None)
 
 
@@ -281,3 +282,182 @@ def iter_csv(spec: UserSpec, *, bom: bool = True) -> Iterator[bytes]:
                 data = b"\xef\xbb\xbf" + data
             first = False
             yield data
+
+
+
+# ---------------------------------------------------------------------------
+# 手作業で調整した CSV の取り込み
+# ---------------------------------------------------------------------------
+
+import unicodedata  # noqa: E402
+
+REQUIRED_IMPORT_FIELDS = (
+    "last_name", "first_name", "last_name_kana", "first_name_kana", "gender", "birth_date",
+    "postal_code", "prefecture", "city", "town", "street", "phone", "password",
+)
+OPTIONAL_IMPORT_FIELDS = ("building", "email")
+# 取り込み時に他の列から作り直す項目(CSV に含まれていても使わない)
+DERIVED_FIELDS = ("last_name_hira", "first_name_hira", "full_name", "full_name_kana", "address", "age")
+MAX_IMPORT_ERRORS = 100
+_KATAKANA_RE = re.compile(r"^[ァ-ヶー]+$")
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_LABEL_TO_KEY = {label: key for key, label in FIELDS.items()}
+
+
+class ImportError_(ValueError):
+    """取り込みの誤り。errors は「N行目: …」の一覧。"""
+
+    def __init__(self, errors: list[str]):
+        self.errors = errors
+        super().__init__(" / ".join(errors[:5]))
+
+
+def kata_to_hira(text: str) -> str:
+    return "".join(chr(ord(c) - 0x60) if "ァ" <= c <= "ヶ" else c for c in text)
+
+
+def decode_csv(data: bytes) -> str:
+    """UTF-8(BOM の有無を問わない)を優先し、読めなければ Excel 既定の Shift_JIS(cp932)として読む。"""
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return data.decode("cp932")
+
+
+def _parse_date(value: str) -> dt.date:
+    value = value.strip()
+    for sep in ("-", "/", "."):
+        if sep in value:
+            y, m, d = (int(x) for x in value.split(sep))
+            return dt.date(y, m, d)
+    if len(value) == 8 and value.isdigit():
+        return dt.date(int(value[:4]), int(value[4:6]), int(value[6:]))
+    raise ValueError
+
+
+def normalize_row(raw: dict[str, str], today: dt.date) -> tuple[dict[str, str], list[str]]:
+    """取り込む1行を検証して、生成データと同じ形(FIELDS)にそろえる。(データ, 誤りの一覧)を返す。"""
+    v = {k: unicodedata.normalize("NFKC", (raw.get(k) or "")).strip() for k in REQUIRED_IMPORT_FIELDS + OPTIONAL_IMPORT_FIELDS}
+    errors: list[str] = []
+    for k in REQUIRED_IMPORT_FIELDS:
+        if not v[k]:
+            errors.append(f"{FIELDS[k]}が空です")
+    for k in ("last_name_kana", "first_name_kana"):
+        # ひらがなはカタカナに直す。NFKC で半角カナも全角になる
+        v[k] = hira_to_kata(v[k].replace(" ", ""))
+        if v[k] and not _KATAKANA_RE.match(v[k]):
+            errors.append(f"{FIELDS[k]}はカタカナで入力してください")
+    gender = {"男": "男性", "女": "女性"}.get(v["gender"], v["gender"])
+    if v["gender"] and gender not in ("男性", "女性"):
+        errors.append("性別は「男性」か「女性」にしてください")
+    birth = None
+    if v["birth_date"]:
+        try:
+            birth = _parse_date(v["birth_date"])
+            if birth > today:
+                errors.append("生年月日が未来の日付です")
+        except (ValueError, TypeError):
+            errors.append("生年月日は 1990-01-02 か 1990/1/2 の形で入力してください")
+    zipcode = v["postal_code"].replace("-", "")
+    if v["postal_code"]:
+        if len(zipcode) == 6 and zipcode.isdigit():
+            errors.append("郵便番号が6桁です(Excel で先頭の0が消えた可能性があります。ハイフン付きで入力してください)")
+        elif not re.fullmatch(r"\d{7}", zipcode):
+            errors.append("郵便番号は7桁の数字で入力してください")
+    if v["prefecture"] and v["prefecture"] not in PREFECTURES:
+        errors.append("都道府県名が正しくありません")
+    if v["phone"]:
+        if v["phone"].isdigit() and not v["phone"].startswith("0"):
+            errors.append("電話番号の先頭が0ではありません(Excel で先頭の0が消えた可能性があります。ハイフン付きで入力してください)")
+        elif not PHONE_RE.match(v["phone"]):
+            errors.append("電話番号は数字とハイフンで入力してください")
+    if v["email"] and not _EMAIL_RE.match(v["email"]):
+        errors.append("メールアドレスの形式が正しくありません")
+    if len(v["password"]) > 128:
+        errors.append("パスワードが長すぎます(128文字まで)")
+    for k in ("last_name", "first_name", "city", "town", "street", "building"):
+        if len(v[k]) > 100:
+            errors.append(f"{FIELDS[k]}が長すぎます(100文字まで)")
+    if errors:
+        return {}, errors
+
+    age = today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day))
+    postal = f"{zipcode[:3]}-{zipcode[3:]}" if "-" in v["postal_code"] else zipcode
+    data = {
+        "last_name": v["last_name"],
+        "first_name": v["first_name"],
+        "last_name_kana": v["last_name_kana"],
+        "first_name_kana": v["first_name_kana"],
+        "last_name_hira": kata_to_hira(v["last_name_kana"]),
+        "first_name_hira": kata_to_hira(v["first_name_kana"]),
+        "full_name": f"{v['last_name']} {v['first_name']}",
+        "full_name_kana": f"{v['last_name_kana']} {v['first_name_kana']}",
+        "gender": gender,
+        "birth_date": birth.isoformat(),
+        "age": str(age),
+        "postal_code": postal,
+        "prefecture": v["prefecture"],
+        "city": v["city"],
+        "town": v["town"],
+        "street": v["street"],
+        "building": v["building"],
+        "address": f"{v['prefecture']}{v['city']}{v['town']}{v['street']}" + (f" {v['building']}" if v["building"] else ""),
+        "phone": v["phone"],
+        "email": v["email"],
+        "password": v["password"],
+    }
+    return data, []
+
+
+def parse_import_csv(data: bytes, today: dt.date, max_rows: int = MAX_COUNT) -> list[dict[str, str]]:
+    """CSV 全体を検証する。1行でも誤りがあれば ImportError_(全件取り込まない)。"""
+    try:
+        text = decode_csv(data)
+    except UnicodeDecodeError as exc:
+        raise ImportError_(["文字コードを判別できません(UTF-8 か Shift_JIS で保存してください)"]) from exc
+    reader = csv.reader(io.StringIO(text))
+    header = next(reader, None)
+    if not header:
+        raise ImportError_(["CSV が空です"])
+    keys = [_LABEL_TO_KEY.get(h.strip(), h.strip()) for h in header]
+    missing = [FIELDS[k] for k in REQUIRED_IMPORT_FIELDS if k not in keys]
+    if missing:
+        raise ImportError_([f"必要な列がありません: {'、'.join(missing)}(テストユーザーの CSV の見出しを使ってください)"])
+    rows, errors = [], []
+    for line_no, values in enumerate(reader, start=2):
+        if not any(x.strip() for x in values):
+            continue  # 空行
+        if len(rows) + len(errors) >= max_rows:
+            errors.append(f"件数が上限({max_rows:,}件)を超えています")
+            break
+        row, row_errors = normalize_row(dict(zip(keys, values)), today)
+        if row_errors:
+            errors.append(f"{line_no}行目: " + "、".join(row_errors))
+            if len(errors) >= MAX_IMPORT_ERRORS:
+                errors.append("誤りが多いため、以降の確認を省略しました")
+                break
+        else:
+            rows.append(row)
+    if errors:
+        raise ImportError_(errors)
+    if not rows:
+        raise ImportError_(["取り込むデータがありません"])
+    return rows
+
+
+def export_csv(rows: Iterator[dict[str, str]], *, bom: bool = True) -> Iterator[bytes]:
+    """保存したテストユーザーを、編集して取り込み直せる形(全項目)で書き出す。"""
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\r\n")
+    writer.writerow(["no"] + list(FIELDS.values()))
+    first = True
+    for i, row in enumerate(rows, start=1):
+        writer.writerow([i] + [row.get(k, "") for k in FIELDS])
+        if i % 1000 == 0:
+            chunk = buf.getvalue().encode("utf-8")
+            buf.seek(0)
+            buf.truncate()
+            yield (b"\xef\xbb\xbf" + chunk) if first and bom else chunk
+            first = False
+    chunk = buf.getvalue().encode("utf-8")
+    yield (b"\xef\xbb\xbf" + chunk) if first and bom else chunk

@@ -54,6 +54,8 @@ def profile_target(target):
         age_max=69,
         female_percent=50,
         seed=None,
+        profile_source="generate",
+        user_set=None,
     )
 
 

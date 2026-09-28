@@ -91,6 +91,15 @@ class ProfileFormConfig(EmailFormConfig):
         widget=forms.Textarea(attrs={"rows": 10, "class": "wide", "placeholder": "sei = last_name\nmei = first_name\ntel = phone"}),
         help_text=_mapping_help(),
     )
+    profile_source = forms.ChoiceField(
+        label="登録データの元",
+        choices=[("generate", "この実行用に新しく生成する"), ("set", "保存したテストユーザーを使う")],
+        initial="generate",
+        widget=forms.RadioSelect,
+        help_text="保存したテストユーザーを使う場合、件数とセットの人数が一致している必要があります。"
+        "以下の電話番号・年齢などの条件は、新しく生成する場合だけ使います。",
+    )
+    user_set = forms.ChoiceField(label="保存したテストユーザー", required=False, choices=())
     phone_mode = forms.ChoiceField(
         label="電話番号", choices=[("fixed", "固定のダミー番号(推奨)"), ("random", "形式だけ正しいランダム番号")], initial="fixed",
         help_text="ランダム番号は実在の番号に当たる可能性があります。SMSや電話をかけるサービスには使わないでください。",
@@ -106,6 +115,14 @@ class ProfileFormConfig(EmailFormConfig):
         help_text="空欄なら自動で決めます。同じシードなら同じ登録データになります。",
     )
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        from testusers.models import TestUserSet
+
+        self.fields["user_set"].choices = [("", "選択してください")] + [
+            (str(s.pk), str(s)) for s in TestUserSet.objects.order_by("name")
+        ]
+
     def clean_field_mapping(self):
         text = self.cleaned_data["field_mapping"]
         try:
@@ -116,6 +133,13 @@ class ProfileFormConfig(EmailFormConfig):
 
     def clean(self):
         cd = super().clean()
+        if cd.get("profile_source") == "set":
+            if not cd.get("user_set"):
+                self.add_error("user_set", "保存したテストユーザーを選んでください。")
+            else:
+                cd["user_set"] = int(cd["user_set"])
+        else:
+            cd["user_set"] = None
         if cd.get("age_min") is not None and cd.get("age_max") is not None and cd["age_min"] > cd["age_max"]:
             self.add_error("age_max", "上限は下限以上にしてください。")
         if cd.get("phone_mode") == "fixed" and cd.get("fixed_phone") and not users.PHONE_RE.match(cd["fixed_phone"].strip()):
@@ -136,12 +160,16 @@ class ProfileFormConnector(EmailFormConnector):
     def summary(self):
         c = self.config
         rows = super().summary()
-        rows += [
-            ("欄の対応付け", c["field_mapping"]),
-            ("電話番号", c.get("fixed_phone") if c.get("phone_mode") == "fixed" else "形式だけ正しいランダム番号"),
-            ("年齢", f"{c.get('age_min')}〜{c.get('age_max')}歳 / 女性 {c.get('female_percent')}%"),
-            ("乱数シード", str(c.get("seed"))),
-        ]
+        rows.append(("欄の対応付け", c["field_mapping"]))
+        if c.get("profile_source") == "set":
+            rows.append(("登録データ", f"保存したテストユーザー「{c.get('user_set_name')}」({c.get('user_set_count')}名、作成時に写し取り)"))
+        else:
+            rows += [
+                ("登録データ", "この実行用に生成"),
+                ("電話番号", c.get("fixed_phone") if c.get("phone_mode") == "fixed" else "形式だけ正しいランダム番号"),
+                ("年齢", f"{c.get('age_min')}〜{c.get('age_max')}歳 / 女性 {c.get('female_percent')}%"),
+                ("乱数シード", str(c.get("seed"))),
+            ]
         return rows
 
     def profile_spec(self, count: int, reference_date: dt.date) -> users.UserSpec:
