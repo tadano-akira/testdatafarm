@@ -54,18 +54,21 @@ def next_run_id(now=None) -> str:
     raise RunError("本日の実行IDの上限に達しました。")
 
 
-def check_connector_targets(connector_key: str, config: dict) -> None:
-    """コネクターがアクセスする URL が、すべて許可ドメインに含まれることを確認する。"""
+def check_target_url(url: str) -> None:
+    """URL が https で、許可ドメインに含まれることを確認する(名前解決による内部アドレスの確認は実アクセス時に行う)。"""
     from urllib.parse import urlsplit
 
-    allowed = allowed_domains_from(AllowedTargetDomain.objects.all())
-    connector = connectors.get_connector(connector_key, config)
-    for url in connector.target_urls():
-        parts = urlsplit(url)
-        if parts.scheme != "https" and not settings.MAILTEST_ALLOW_HTTP:
-            raise RunError(f"https のURLを指定してください: {url}")
-        if not host_allowed(parts.hostname or "", allowed):
-            raise RunError(f"許可ドメインに登録されていないドメインです: {parts.hostname}(管理画面の「許可ドメイン」で登録してください)")
+    parts = urlsplit(url)
+    if parts.scheme != "https" and not settings.MAILTEST_ALLOW_HTTP:
+        raise RunError(f"https のURLを指定してください: {url}")
+    if not host_allowed(parts.hostname or "", allowed_domains_from(AllowedTargetDomain.objects.all())):
+        raise RunError(f"許可ドメインに登録されていないドメインです: {parts.hostname}(管理画面の「許可ドメイン」で登録してください)")
+
+
+def check_connector_targets(connector_key: str, config: dict) -> None:
+    """コネクターがアクセスする URL が、すべて許可ドメインに含まれることを確認する。"""
+    for url in connectors.get_connector(connector_key, config).target_urls():
+        check_target_url(url)
 
 
 @transaction.atomic

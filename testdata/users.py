@@ -76,6 +76,8 @@ PREFECTURES = (
 # 登録フォームの分割入力などに合わせた派生項目(キー: 説明)
 FORM_KEYS: dict[str, str] = {
     **FIELDS,
+    "postal_code_digits": "郵便番号(ハイフンなし)",
+    "phone_digits": "電話番号(ハイフンなし)",
     "postal_code_1": "郵便番号(前3桁)",
     "postal_code_2": "郵便番号(後4桁)",
     "phone_1": "電話番号(1つ目)",
@@ -98,6 +100,8 @@ def form_values(user: dict[str, str]) -> dict[str, str]:
     birth = dt.date.fromisoformat(user["birth_date"])
     values = dict(user)
     values.update(
+        postal_code_digits=zipcode,
+        phone_digits=user["phone"].replace("-", ""),
         postal_code_1=zipcode[:3],
         postal_code_2=zipcode[3:],
         phone_1=phone_parts[0],

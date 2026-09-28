@@ -6,13 +6,14 @@ from django import forms
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.paginator import Paginator
-from django.http import HttpResponse, StreamingHttpResponse
+from django.http import HttpResponse, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from testdata import users
 
-from . import connectors, mailpit, runs
+from . import connectors, mailpit, net, runs
+from .connectors.mapping_suggest import suggest_mapping
 from .models import AccountStatus, AllowedTargetDomain, InboundMail, InboundMailStatus, RunMode, RunStatus, TestRun
 
 
@@ -185,3 +186,34 @@ def run_addresses(request, run_id):
     response = StreamingHttpResponse(runs.iter_addresses(run), content_type="text/plain; charset=utf-8")
     response["Content-Disposition"] = f'attachment; filename="mailtest_{run.run_id}_addresses.txt"'
     return response
+
+
+# テストで差し替えられるよう、通信の実装はモジュール変数にしておく
+suggest_transport_factory = net.RequestsTransport
+
+
+@staff_member_required
+@require_POST
+def suggest_field_mapping(request):
+    """登録画面を読み込み、フォームの欄から「欄の対応付け」を推定する(追加入力ありのコネクター用)。"""
+    url = (request.POST.get("signup_url") or "").strip()
+    if not url:
+        return JsonResponse({"error": "先に「登録画面のURL」を入力してください。"}, status=400)
+    try:
+        runs.check_target_url(url)
+        client = net.HttpClient(
+            allowed=net.allowed_domains_from(AllowedTargetDomain.objects.all()), transport=suggest_transport_factory()
+        )
+        page = client.get(url)
+    except runs.RunError as exc:
+        return JsonResponse({"error": str(exc)}, status=400)
+    except net.TargetNotAllowed as exc:
+        return JsonResponse({"error": f"アクセスできません: {exc}"}, status=400)
+    except (net.HttpRetryable, net.HttpUnknown) as exc:
+        return JsonResponse({"error": f"登録画面を読み込めませんでした: {exc}"}, status=502)
+    if page.status >= 400:
+        return JsonResponse({"error": f"登録画面を読み込めませんでした(HTTP {page.status})。"}, status=502)
+    result = suggest_mapping(page.text, (request.POST.get("email_field") or "").strip())
+    if not result.mapping.strip():
+        return JsonResponse({"error": "登録画面にメール以外の入力欄が見つかりませんでした。"}, status=422)
+    return JsonResponse({"mapping": result.mapping, "matched": result.matched, "unmatched": result.unmatched, "notes": result.notes})

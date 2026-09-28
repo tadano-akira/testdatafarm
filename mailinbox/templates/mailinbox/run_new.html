@@ -69,6 +69,38 @@
   document.querySelectorAll("input[name=mode]").forEach(function (el) { el.addEventListener("change", update); });
   select.addEventListener("change", update);
   update();
+
+  // 追加入力ありのコネクター:登録画面を読み込んで「欄の対応付け」を自動で作る
+  var mapping = document.getElementById("id_profile_form-field_mapping");
+  if (mapping) {
+    var box = document.createElement("div");
+    box.className = "actions";
+    box.innerHTML = '<button type="button" id="suggest-mapping">登録画面を読み込んで自動作成</button><span class="muted" id="suggest-status"></span>';
+    mapping.parentNode.insertBefore(box, mapping.nextSibling);
+    var notes = document.createElement("ul");
+    notes.className = "errorlist";
+    box.parentNode.insertBefore(notes, box.nextSibling);
+    document.getElementById("suggest-mapping").addEventListener("click", function () {
+      var status = document.getElementById("suggest-status");
+      var url = document.getElementById("id_profile_form-signup_url").value.trim();
+      if (mapping.value.trim() && !confirm("入力済みの対応付けを置き換えますか?")) return;
+      var body = new FormData();
+      body.append("signup_url", url);
+      body.append("email_field", document.getElementById("id_profile_form-email_field").value);
+      body.append("csrfmiddlewaretoken", document.querySelector("input[name=csrfmiddlewaretoken]").value);
+      status.textContent = " 読み込み中…";
+      notes.innerHTML = "";
+      fetch("{% url 'mailinbox:suggest_mapping' %}", { method: "POST", body: body, credentials: "same-origin" })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (data.error) { status.textContent = " " + data.error; return; }
+          mapping.value = data.mapping;
+          status.textContent = " " + data.matched + "欄を判定しました。内容を確認してから作成してください。";
+          (data.notes || []).forEach(function (n) { var li = document.createElement("li"); li.textContent = n; notes.appendChild(li); });
+        })
+        .catch(function () { status.textContent = " 読み込みに失敗しました。"; });
+    });
+  }
 })();
 </script>
 {% endblock %}
