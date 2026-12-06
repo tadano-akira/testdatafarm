@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# TestDataFarm の生成ファイル領域を HDD 上に用意する(個人サーバー 用)。
+# TestDataFarm の生成ファイル領域を HDD 上に用意する(個人サーバー用)。
 #
 # 使い方:  sudo deploy/setup_hdd_storage.sh /mnt/hdd/testdatafarm
 #

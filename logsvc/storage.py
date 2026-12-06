@@ -109,7 +109,7 @@ class StorageBackend(Protocol):
 
 
 class LocalStorage:
-    """ローカルディスク(個人サーバー では HDD)に保存する。
+    """ローカルディスク(個人サーバーでは HDD)に保存する。
 
     作業領域と同じファイルシステムに置くと、確定処理がリネームだけで終わる。
     配信は nginx の内部転送(X-Accel-Redirect)を使い、未設定時はDjangoが直接返す。
